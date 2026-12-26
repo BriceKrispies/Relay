@@ -406,9 +406,11 @@ function select(next, preserve = false) {
   log.replaceChildren(empty);
   if (!id) return;
   const source = (stream = new EventSource("/sessions/" + id));
-  // One layout read per frame. Keep state notifications ordered with text.
+  // Keep state notifications ordered with text. Bound both construction
+  // and attachment: inserting a large detached tree can itself stall a frame.
   const batch = document.createDocumentFragment();
-  let lastScroll = performance.now(),
+  let staged = 0,
+    lastScroll = performance.now(),
     pending = [],
     head = 0,
     scheduled = false;
@@ -432,16 +434,16 @@ function select(next, preserve = false) {
   }
   function flush() {
     if (source !== stream) return;
-    // During a backlog, skip layout for intermediate offscreen blocks.
-    // Only scroll to the final tail, or after a short progress interval.
+    // Let offscreen groups stay unlaid out while catching up.
     const deadline = performance.now() + 3;
     // A backlog must not mutate a visible, partially filled history group.
     let block =
       batch.lastElementChild ||
-      (pending.length - head < 24 ? log.lastElementChild : null);
-    let count = 0;
+      (pending.length - head < 8 ? log.lastElementChild : null);
+
     do {
       const e = pending[head++];
+      staged++;
       if (e.role === "state") {
         if (!e.running) finishText();
         if (!e.running || !busy || $("#state").textContent !== "● Working") {
@@ -451,7 +453,7 @@ function select(next, preserve = false) {
       } else {
         if (
           !block?.classList.contains("history-block") ||
-          block.childElementCount >= 24
+          block.childElementCount >= 8
         )
           block = node("div", "", "history-block");
         show(e, block);
@@ -459,19 +461,16 @@ function select(next, preserve = false) {
       }
     } while (
       head < pending.length &&
-      ++count < 96 &&
+      staged < 64 &&
       performance.now() < deadline
     );
     const queued = head < pending.length;
     // Keep the incomplete batch detached, including when frames are delayed.
-    if (
-      queued &&
-      batch.childElementCount < 24 &&
-      performance.now() - lastScroll < 640
-    ) {
+    if (queued && staged < 64 && performance.now() - lastScroll < 640) {
       requestAnimationFrame(flush);
       return;
     }
+    staged = 0;
     if (batch.childElementCount) {
       if (log.firstElementChild?.classList.contains("empty"))
         log.firstElementChild.remove();
@@ -479,11 +478,11 @@ function select(next, preserve = false) {
     }
     // Measure after paint, before the next batch changes the document.
     lastScroll = performance.now();
-    if (follow)
+    if (follow && !queued)
       requestAnimationFrame(() => {
         if (source !== stream) return;
         bottom();
-        if (!queued && follow)
+        if (follow)
           requestAnimationFrame(() => {
             if (source === stream) bottom();
           });

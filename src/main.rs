@@ -1,5 +1,6 @@
 use axum::{
     Json, Router,
+    body::Bytes,
     extract::{DefaultBodyLimit, Multipart, Path, Request, State},
     http::{HeaderMap, StatusCode as Code},
     middleware::{self, Next},
@@ -37,6 +38,7 @@ struct Server {
     auth: Mutex<Auth>,
     device: Mutex<auth::Device>,
     busy: Mutex<HashSet<String>>,
+    listing: Listing,
 }
 struct Auth {
     pair: String,
@@ -125,10 +127,62 @@ async fn create(State(s): State<App>, provider: String) -> Result<String, Code> 
     }
     fs::write(p.join("events"), "").await.map_err(err)?;
     vault::save(&p.join("provider"), provider.as_bytes()).map_err(err)?;
+    s.listing.invalidate();
     Ok(id)
 }
-async fn list(State(s): State<App>) -> Result<Json<Value>, Code> {
-    // Keep directory scans and metadata decryption off the async runtime.
+// The vault has one writer. Share one encoded response across idle reads.
+// Replacing the cell keeps an older in-flight scan from publishing into a
+// newer generation. A live turn changes event times, so always rescan then.
+#[derive(Default)]
+struct Listing(Mutex<Arc<tokio::sync::OnceCell<Bytes>>>);
+impl Listing {
+    fn invalidate(&self) {
+        *self.0.lock().unwrap() = Default::default();
+    }
+    fn expire(&self, generation: &Arc<tokio::sync::OnceCell<Bytes>>) {
+        let mut current = self.0.lock().unwrap();
+        if Arc::ptr_eq(&current, generation) {
+            *current = Default::default();
+        }
+    }
+    fn snapshot(&self) -> Arc<tokio::sync::OnceCell<Bytes>> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+async fn list(State(s): State<App>) -> Result<Response, Code> {
+    let snapshot = s.listing.snapshot();
+    let idle = s.busy.lock().unwrap().is_empty();
+    let bytes = if idle {
+        snapshot
+            .get_or_try_init(|| async {
+                let bytes = scan(s.clone()).await?;
+                // Expire decrypted titles even if the user simply closes the tab.
+                let server = Arc::downgrade(&s);
+                let generation = Arc::downgrade(&snapshot);
+                tokio::spawn(async move {
+                    sleep(Duration::from_secs(30)).await;
+                    if let (Some(server), Some(generation)) =
+                        (server.upgrade(), generation.upgrade())
+                    {
+                        server.listing.expire(&generation);
+                    }
+                });
+                Ok::<_, Code>(bytes)
+            })
+            .await?
+            .clone()
+    } else {
+        scan(s).await?
+    };
+    Ok((
+        [(axum::http::header::CONTENT_TYPE, "application/json")],
+        bytes,
+    )
+        .into_response())
+}
+
+async fn scan(s: App) -> Result<Bytes, Code> {
     static SCANS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
     let permit = SCANS
         .acquire()
@@ -141,7 +195,7 @@ async fn list(State(s): State<App>) -> Result<Json<Value>, Code> {
     .await
     .map_err(|_| Code::INTERNAL_SERVER_ERROR)?
 }
-fn list_sessions(s: &Server) -> Result<Json<Value>, Code> {
+fn list_sessions(s: &Server) -> Result<Bytes, Code> {
     let mut rows = vec![];
     let d = std::fs::read_dir(&s.root).map_err(err)?;
     for e in d {
@@ -170,7 +224,8 @@ fn list_sessions(s: &Server) -> Result<Json<Value>, Code> {
         rows.push(json!({"id":id,"provider":provider,"title":title,"time":time,"archive":p.join("archive").exists(),"busy":s.busy.lock().unwrap().contains(&id)}));
     }
     rows.sort_by_key(|v| std::cmp::Reverse(v["time"].as_u64()));
-    Ok(Json(Value::Array(rows)))
+    let data = serde_json::to_vec(&rows).map_err(|_| Code::INTERNAL_SERVER_ERROR)?;
+    Ok(Bytes::from_owner(zeroize::Zeroizing::new(data)))
 }
 async fn append(p: &std::path::Path, event: Value) -> io::Result<()> {
     let mut f = fs::OpenOptions::new()
@@ -190,7 +245,9 @@ async fn append(p: &std::path::Path, event: Value) -> io::Result<()> {
 struct Turn(App, String);
 impl Drop for Turn {
     fn drop(&mut self) {
-        self.0.busy.lock().unwrap().remove(&self.1);
+        let mut busy = self.0.busy.lock().unwrap();
+        busy.remove(&self.1);
+        self.0.listing.invalidate();
     }
 }
 fn safe(name: &str) -> bool {
@@ -230,6 +287,7 @@ async fn send(
             return Err(Code::CONFLICT);
         }
     }
+    s.listing.invalidate();
     let turn = Turn(s, id);
     if p.join("archive").exists() {
         return Err(Code::CONFLICT);
@@ -363,6 +421,22 @@ async fn download(
     )
         .into_response())
 }
+// Internal entry points are only for the immutable guest system image.
+// A native invocation must never select a non-loopback interface by mistake.
+fn check_guest(exe: &std::path::Path) -> io::Result<()> {
+    if cfg!(target_os = "linux")
+        && exe == std::path::Path::new("/system/bin/relay")
+        && std::path::Path::new("/guest-init").is_file()
+        && std::fs::read_to_string("/sys/block/vda/ro").is_ok_and(|v| v.trim() == "1")
+    {
+        Ok(())
+    } else {
+        Err(io::Error::other(
+            "VM mode requires the dedicated guest image",
+        ))
+    }
+}
+
 #[tokio::main]
 async fn main() -> io::Result<()> {
     let args: Vec<_> = env::args()
@@ -373,6 +447,10 @@ async fn main() -> io::Result<()> {
         return phone::vm_serve().await;
     }
     let guest = args == ["vm-guest"];
+    let in_vm = guest || args == ["vm-local"];
+    if in_vm {
+        check_guest(env::current_exe()?.as_path())?;
+    }
     let passkey = args == ["phone", "--passkey"];
     let managed = passkey || args == ["phone"];
     if args == ["phone-check"] {
@@ -449,15 +527,21 @@ async fn main() -> io::Result<()> {
     lock.try_lock()
         .map_err(|_| io::Error::other("Vault is already in use"))?;
     vault::unlock(&root)?;
-    if !managed && !guest && !args.is_empty() {
+    if !managed && !in_vm && !args.is_empty() {
         return history::command(&root, &args).await;
     }
     let device = auth::Device::load(&root, &origin, passkey)?;
-    let listener = tokio::net::TcpListener::bind((
-        std::net::Ipv4Addr::LOCALHOST,
-        if managed { 0 } else { 8787 },
-    ))
-    .await?;
+    // QEMU already forwards only host loopback to this private guest NIC.
+    // Avoid starting nc and a shell for every request under CPU emulation.
+    let addr = if in_vm {
+        (std::net::Ipv4Addr::new(10, 0, 2, 15), 8788)
+    } else {
+        (
+            std::net::Ipv4Addr::LOCALHOST,
+            if managed { 0 } else { 8787 },
+        )
+    };
+    let listener = tokio::net::TcpListener::bind(addr).await?;
     let route = if let Some(a) = &account {
         let route = phone::Route::start(a, listener.local_addr()?.port()).await?;
         eprintln!(
@@ -487,6 +571,7 @@ async fn main() -> io::Result<()> {
         root,
         device: Mutex::new(device),
         busy: Default::default(),
+        listing: Listing::default(),
         auth: Mutex::new(Auth {
             pair,
             cookie: format!("{}relay={}", if tls { "__Host-" } else { "" }, key()),
@@ -528,6 +613,7 @@ async fn main() -> io::Result<()> {
             "/logout",
             post(|State(s): State<App>| async move {
                 s.auth.lock().unwrap().expires = Instant::now();
+                s.listing.invalidate();
                 Code::NO_CONTENT
             }),
         )
@@ -552,6 +638,28 @@ async fn main() -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reject_native_guest_mode() {
+        assert!(check_guest(std::path::Path::new("/usr/bin/relay")).is_err());
+    }
+
+    #[tokio::test]
+    async fn listing_generations() {
+        let listing = Listing::default();
+        let old = listing.snapshot();
+        listing.invalidate();
+        let current = listing.snapshot();
+        old.set(Bytes::from_static(b"old")).unwrap();
+        assert!(current.get().is_none());
+        let load = || async { Ok::<_, Code>(Bytes::from_static(b"new")) };
+        let (a, b) = tokio::join!(biased; current.get_or_try_init(load), current.get_or_try_init(|| async { Err(Code::CONFLICT) }));
+        assert_eq!(a.unwrap(), b.unwrap());
+        listing.expire(&old);
+        assert!(listing.snapshot().initialized());
+        listing.expire(&current);
+        assert!(!listing.snapshot().initialized());
+    }
+
     #[test]
     fn portable_names() {
         for name in ["report 12.csv", "image-3.png", "notes_v2.md"] {

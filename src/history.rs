@@ -308,6 +308,7 @@ pub async fn fork(State(s): State<App>, Path(id): Path<String>) -> Result<String
     let data = format!("[{}]", context.into_iter().collect::<Vec<_>>().join(","));
     vault::save(&dest.join("context"), data.as_bytes()).map_err(err)?;
     append(&dest,json!({"role":"activity","text":"Next prompt includes up to 48 KB of recent imported conversation text. No files or original project access."})).await.map_err(err)?;
+    s.listing.invalidate();
     Ok(next)
 }
 

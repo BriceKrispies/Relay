@@ -1,6 +1,6 @@
-# Relay 3.6
+# Relay 3.6.1
 
-Relay is a Rust server with an embedded mobile web app. On your phone, switch between Codex and Claude Code, create sessions, browse old chats, send prompts and files, and download results. Relay binds only to IPv4 loopback. Phone mode uses a temporary local port and private Tailscale Serve with HTTPS and WebAuthn. No phone SDK or app store is required.
+Relay is a Rust server with an embedded mobile web app. On your phone, switch between Codex and Claude Code, create sessions, browse old chats, send prompts and files, and download results. On the host, both the native server and the QEMU port forward bind only to IPv4 loopback. Phone mode uses a temporary local port and private Tailscale Serve with HTTPS and WebAuthn. No phone SDK or app store is required.
 
 **Recommended on x86-64 Linux** — [Prepare the worker](#1-prepare-the-worker-and-server), complete the [one-time phone checks](#private-phone-setup) and [build the disposable VM](vm/README.md#build). Then run the following from the Relay folder with your provider credentials supplied by your secret manager.
 

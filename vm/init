@@ -65,9 +65,9 @@ read -r ANTHROPIC_API_KEY
 IFS= read -r pass
 export RELAY_ORIGIN RELAY_AUTH RELAY_AAGUID RELAY_ATTESTATION_CA=/run/key.pem
 export HOME=/run/relay RELAY_DATA=/state/data SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
-su -p relay -c 'exec nc -ll -p 8788 -e /bin/forward' &
+
 export CODEX_API_KEY ANTHROPIC_API_KEY
-printf '%s\n' "$pass" | su -p relay -c 'exec /system/bin/relay ${RELAY_VM_LOGIN:+vm-guest} --password-stdin' &
+printf '%s\n' "$pass" | su -p relay -c 'if test -n "${RELAY_VM_LOGIN:-}"; then mode=vm-guest; else mode=vm-local; fi; exec /system/bin/relay "$mode" --password-stdin' &
 pid=$!
 unset pass CODEX_API_KEY ANTHROPIC_API_KEY
 while kill -0 "$pid" 2>/dev/null; do

@@ -8,12 +8,28 @@ def exercise(page, origin):
     page.on("pageerror", lambda error: errors.append(str(error)))
     assert origin == "http://localhost:8787"
     server_workload(page)
+    # A warm snapshot must be invalidated before create returns.
+    assert page.evaluate("""async () => {
+      const before=await (await fetch('/sessions')).json();
+      const id=await (await fetch('/sessions',{method:'POST',body:'claude'})).text();
+      const after=await (await fetch('/sessions')).json();
+      return after.length===before.length+1 &&
+        after.some(row=>row.id===id && row.provider==='claude' && !row.busy);
+    }""")
     replay(page, errors)
 
 
 def server_workload(page):
     result = page.evaluate("""async () => {
       const ids=[], times=[];
+      // page.evaluate has no default deadline. Report a stalled phase explicitly.
+      async function request(phase,url,options={}){
+        try {
+          return await fetch(url,{...options,signal:AbortSignal.timeout(45000)});
+        } catch (error) {
+          throw Error(phase+' after '+ids.length+' creates and '+times.length+' reads: '+error);
+        }
+      }
       async function pool(count,fn){
         let index=0;
         await Promise.all(Array.from({length:4},async()=>{
@@ -21,7 +37,7 @@ def server_workload(page):
         }));
       }
       await pool(120,async i=>{
-        const r=await fetch('/sessions',{method:'POST',body:i%2?'claude':'codex'});
+        const r=await request('create','/sessions',{method:'POST',body:i%2?'claude':'codex'});
         if(!r.ok)throw Error('create '+r.status);
         ids.push(await r.text());
       });
@@ -32,19 +48,20 @@ def server_workload(page):
       for(const fields of bad){
         const body=new FormData();
         for(const pair of fields)body.append(...pair);
-        const r=await fetch('/sessions/'+ids[0],{method:'POST',body});
+        const r=await request('form','/sessions/'+ids[0],{method:'POST',body});
         if(r.status!==400)throw Error('form '+r.status);
       }
       const run=performance.now();
       await pool(80,async()=>{
         const before=performance.now();
-        const r=await fetch('/sessions');
+        const r=await request('read','/sessions');
         const rows=await r.json();
         if(!r.ok||rows.length!==ids.length||rows.some(x=>x.busy||x.title))throw Error('state');
         times.push(performance.now()-before);
       });
+      const first_ms=Math.round(times[0]);
       times.sort((a,b)=>a-b);
-      return {created:ids.length,rejected:bad.length,reads:times.length,elapsed_ms:Math.round(performance.now()-run),p95_ms:Math.round(times[75])};
+      return {created:ids.length,rejected:bad.length,reads:times.length,first_ms,elapsed_ms:Math.round(performance.now()-run),p95_ms:Math.round(times[75])};
     }""")
     print("Local server", result, flush=True)
 
@@ -58,7 +75,16 @@ def replay(page, errors):
         page.reload()
     expect(page.locator("main")).to_be_visible()
     page.wait_for_function("()=>window.feed")
-    page.evaluate("startReplay()")
+    page.evaluate("""()=>{
+      const log=document.querySelector('article');
+      window.peakInsert=0;
+      const append=log.append.bind(log);
+      log.append=(fragment)=>{
+        peakInsert=Math.max(peakInsert,fragment.querySelectorAll('section').length);
+        append(fragment);
+      };
+      startReplay();
+    }""")
     page.locator("textarea").press_sequentially("typing while replaying", delay=12)
     page.wait_for_function(
         "()=>document.querySelector('article .delta')?.textContent.endsWith('LAST')",
@@ -71,6 +97,7 @@ def replay(page, errors):
         timeout=3000,
     )
     print("Replay", metrics, flush=True)
+    assert 0 < page.evaluate("peakInsert") <= 64
     assert metrics["messages"] == 1801 and metrics["characters"] == 12000
     assert metrics["p95_ms"] < 100 and metrics["worst_ms"] < 500
     # Confirm every record after timing so the assertion cannot affect frame gaps.

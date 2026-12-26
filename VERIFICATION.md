@@ -441,3 +441,67 @@ These tests used x86-64 Linux, QEMU software emulation, Chromium with mobile dim
 - During concurrent VM work, four separate normal-speed Chromium profiles had a median p95 frame gap of 17 ms, a largest gap of 50 ms and a maximum measured key delay of 30 ms. Four runs at 4× CPU slowdown gave 100 ms, 283 ms and 154 ms respectively. These are synthetic measurements. Visible pauses remain possible under load.
 - The production managed VM test used the release build on both sides, without the model fixture. Over the local HTTPS proxy it created 120 empty sessions, rejected eight invalid forms and completed 80 reads at concurrency four in 24.872 seconds with a 1.842 s p95. List reads were slow under software emulation. This measurement includes TLS, the test proxy and guest startup contention. It does not predict hardware-accelerated VM latency. After a clean shutdown, the test copied the stopped vault disk into another directory, booted that copy, reauthenticated with the original virtual key and matched all 120 session records by ID and contents. The simulated route change again stopped the guest.
 - The separate Docker recovery run passed uploads, download checks, resume, replay, both CLI imports, legacy attachment migration, deduplication, isolated continuation, wrong-passphrase rejection, interrupted Claude stream recovery in the same session, restart and logout.
+
+## Relay 3.6.1 performance investigation
+
+### Conversation replay
+
+The original 283 ms frame gap overlapped a 267 ms long animation frame. Chromium attributed 146 ms to the flush callback and about 91 ms to style and layout. The old three-millisecond loop budget covered constructing messages but excluded insertion and rendering. A detached fragment could accumulate around 576 messages. Repeatedly scrolling to intermediate positions also forced layout of soon-to-be offscreen text.
+
+The updated UI stages at most 64 events per insertion, groups eight messages at a time, applies automatic content visibility to the tail too and follows the end when the backlog drains. The load test counts inserted sections and checks message order, draft text, scroll-back, final position, layouts and reconnect. The profile includes the delayed scroll.
+
+Four alternating pairs per CPU setting ran during software-emulated VM work on a shared host. The table gives medians across runs except for the last column. Key delay measures event dispatch to the handler. Frame gaps include scheduling delays.
+
+| Chromium | Build | Replay | Layout | Peak key delay | p95 frame gap | Peak gap | Largest gap across runs |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Normal | 3.6 | 1,357 ms | 167 ms | 43 ms | 33 ms | 67 ms | 100 ms |
+| Normal | 3.6.1 | 1,410 ms | 135 ms | 32 ms | 33 ms | 50 ms | 67 ms |
+| 4× slowdown | 3.6 | 6,189 ms | 1,354 ms | 253 ms | 159 ms | 292 ms | 433 ms |
+| 4× slowdown | 3.6.1 | 4,229 ms | 649 ms | 105 ms | 100 ms | 192 ms | 367 ms |
+
+Normal replay took about 4% longer overall. The updated worst slowed frame still included about 245 ms of rendering work with just 7 ms attributed to flush. Host CPU contention also varied. The original number is not a guaranteed upper bound. One separate normal replay during compilation and VM work missed the unchanged p95 gate at 183 ms with a 383 ms peak. The repeat after compilation passed at 33 ms and 50 ms. Severe contention can still produce visible delays.
+
+To repeat the comparison from the repository root, use the dependencies above and a clean directory for the baseline.
+
+```sh
+git worktree add --detach ../relay-36 v3.6
+python3 tests/replay_profile.py ../relay-36/web web --runs 4
+python3 tests/replay_profile.py ../relay-36/web web --slow 4 --runs 4
+python3 tests/load.py
+```
+
+### VM list reads
+
+Each list request previously traversed the session directories and decrypted the same provider and title files. The new idle snapshot shares one scan across concurrent requests. A fresh scan still runs after invalidation, on expiry and during active work. See [cache lifetime and guest network](SECURITY.md#guest-network-and-list-caching).
+
+Every test proxy request opens a new connection. The old guest ran BusyBox nc with a shell script and another nc invocation for each connection. The direct guest listener removes that per-connection process creation and extra TCP hop. Host binding and the TLS proxy workload remain unchanged. Timing is browser fetch through JSON decoding for 80 reads at concurrency four after 120 creations and eight invalid forms. The guest is also loading Docker. The workload reports first completed read separately and applies a 45-second fetch deadline to identify a stalled phase.
+
+| Linux software emulation | First completion | p95 | Total read phase |
+| --- | ---: | ---: | ---: |
+| 3.6 original run | unrecorded | 1,842 ms | 24.872 s |
+| 3.6 archived binary rerun | 413 ms | 1,517 ms | 21.864 s |
+| Idle cache with old forwarding | 989 ms | 2,143 ms | 19.820 s |
+| Cache and direct guest, run 1 | 762 ms | 420 ms | 5.174 s |
+| Cache and direct guest, run 2 | 376 ms | 322 ms | 3.085 s |
+
+The initial attempt to rerun the archived version stopped progressing during creation under heavy concurrent load. I stopped that attempt after six minutes, before any read result. The repeat used the archived Linux executable (byte-matched to the 3.6 ZIP), the original guest scripts and the updated test with deadlines. No builds or other VM jobs ran during that repeat. The new guest results were 72% and 79% lower than the repeated baseline. Compared with the original run, the two final p95s were 77% and 83% lower. Machine load varied between runs. The cache alone did not reliably improve p95. It avoids repeated scans, while the network change removed the per-request subprocess overhead. These figures do not measure physical phones, live Tailscale, KVM, large populated vaults or list reads while agents are generating responses.
+
+### Functional reruns
+
+- 17 optimized Rust tests and five launcher tests passed. Formatting, Python lint and Clippy with warnings denied passed. Windows x64 cross-compiled. Runtime tests used x86-64 Linux.
+- The first manual VM attempt stopped before Relay launched when Docker timed out starting containerd during concurrent build and VM work. A separate run of the final guest passed. Manual and phone-mode tests each executed both real CLIs with local responses, restarted, signed in again and verified both saved conversations. The managed test stopped on a simulated route change. Early shutdown preserved the production vault header. Startup under CPU starvation remains a limitation.
+- The final native test created all 120 sessions, rejected all eight invalid forms and completed the 80 reads at 19 ms p95. It checked immediate visibility after another create. Browser replay reached 33 ms p95 and a 50 ms peak. Message order, scroll-back, draft retention, the insertion bound, four layouts, reconnect and malformed event recovery passed. The conversation and theme suite generated 58 captures. The native TLS and simulated Serve checks passed.
+- Both final production VM stress runs confirmed one host loopback listener, restored the enrolled credential and all 120 session records from an independent stopped disk copy and shut down on a simulated Serve change. Separate Docker tests passed immediate title and busy-state checks after the first turn, uploads, downloads, real CLI history imports, deduplication, isolated continuation, interrupted Claude stream recovery, restart and logout. The test proxy supplied Tailscale headers and Chromium used virtual WebAuthn. Provider replies were local. No physical phone, live tailnet, native Windows runtime or paid inference was tested.
+
+### Additional UI comparison
+
+With the VM, Docker test and compilation jobs finished, another four alternating pairs per setting gave these results. Other loads on the shared host can vary.
+
+| Chromium | Build | Median replay | Median layout | Median peak key delay | Median p95 gap | Median peak gap | Largest observed gap |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Normal | 3.6 | 873 ms | 50 ms | 13 ms | 17 ms | 25 ms | 183 ms |
+| Normal | 3.6.1 | 883 ms | 49 ms | 9 ms | 17 ms | 33 ms | 33 ms |
+| 4× slowdown | 3.6 | 2,916 ms | 634 ms | 66 ms | 83 ms | 292 ms | 400 ms |
+| 4× slowdown | 3.6.1 | 3,367 ms | 466 ms | 135 ms | 67 ms | 217 ms | 250 ms |
+
+The largest gap fell in both comparisons. Keyboard latency and throughput did not improve consistently. In the second slowed comparison the median peak key delay more than doubled and the replay took about 15% longer. The largest updated gap in that comparison included 214 ms of style and layout. Synthetic CPU slowdown and four pairs cannot establish a device latency guarantee.

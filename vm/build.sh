@@ -20,7 +20,6 @@ cp "$root/boot/vmlinuz-$kernel" "$out/vmlinuz"
 cp "$(command -v busybox)" "$init/bin/busybox"
 cp vm/init "$init/guest-init"
 cp vm/stage0 "$init/init"
-printf '#!/bin/sh\nexec nc 127.0.0.1 8787\n' >"$init/bin/forward"
 chmod 755 "$init/init" "$init/guest-init" "$init/bin/"*
 chmod 755 "$init" "$init/bin" "$init/modules" "$init/dev"
 i=0

@@ -47,6 +47,12 @@ All modes reject requests marked by Tailscale as Funnel traffic. In managed mode
 
 In managed VM mode a restricted Rust helper on the host obtains the origin and login. The launcher requests one ephemeral loopback-only QEMU forward. It sends configuration to the guest over its private serial channel after the VM reports disk and protocol readiness. The guest confirms that the account policy and HTTPS origin were accepted before the helper creates the route. A bind conflict stops startup. The helper has no provider credentials or vault passphrase. Both the launcher and guest still handle secrets. Always use trusted boot files and binaries. The startup marker checks compatibility. It cannot attest the guest image. The guest gateway still has outbound access. Restrict it separately if required by your threat model.
 
+## Guest network and list caching
+
+QEMU forwards a single host loopback listener to the private guest address `10.0.2.15:8788`. The guest server uses that same destination directly from 3.6.1 onward. The native server continues to use IPv4 loopback. The VM entry points check the Linux guest executable location, init file and read-only disk flag to catch accidental native invocation. These checks do not attest the image or validate custom networking. Use the supplied unbridged user network.
+
+While idle the unlocked server shares serialized session metadata, including titles, in process memory for up to 30 seconds after a successful scan. Creation, fork completion, turn transitions and logout invalidate the snapshot. During active turns Relay rescans on demand. The response buffer is cleared when its final reference drops. This does not clear every transient copy. Access checks apply to every request and disk storage is unchanged.
+
 ## Untrusted content
 
 A private route limits who can connect. An authorized user can still import or attach text that steers a model. Use a new session for unfamiliar input, share the minimum needed, and remove credentials first. The agent can read its workspace and send data to the selected provider. A resumed session can carry prior context. Treat generated downloads, commands and links as untrusted. Review changes before applying them to a real project. Never automatically execute results or give the worker host mounts, Docker access or production credentials.

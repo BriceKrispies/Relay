@@ -173,7 +173,15 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             expect(page.locator("aside")).to_be_hidden()
             expect(page.locator("#submit")).to_be_enabled()
             expect(page.locator("#files")).to_contain_text("in.txt")
+            before = api.get(origin + "/sessions").json()
+            empty = next(
+                r for r in before if r["provider"] == provider and not r["title"]
+            )
             send("FIRST_TURN upload <b>example</b>", "Local reply")
+            after = api.get(origin + "/sessions").json()
+            updated = next(r for r in after if r["id"] == empty["id"])
+            assert updated["title"].startswith("FIRST_TURN") and not updated["busy"]
+            assert updated["time"] >= empty["time"]
             assert "<b>example</b>" in page.inner_text("article")
             expect(page.locator("article a")).to_have_count(3)
             with page.expect_download() as d:

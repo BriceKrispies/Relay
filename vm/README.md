@@ -2,6 +2,10 @@
 
 Use this deployment to keep Relay, its Docker daemon and the coding CLIs inside a dedicated guest. The web interface is still available through the host's Tailscale Serve address. The guest has no host directory mount, host Docker socket, SSH service or published LAN port.
 
+**Updating to 3.6.1** — Rebuild the guest and use the matching executable and init scripts. Follow the [stopped disk upgrade steps](#automatic-phone-access). Updating only the host leaves the old guest and its forwarding overhead in place.
+
+The supplied QEMU user network forwards one host loopback port to the isolated guest at `10.0.2.15:8788`. Relay serves that address directly inside the guest. Keep the supplied network configuration. Bridging the guest to a LAN would change the exposure of the service.
+
 ## Prepare on x86-64 Linux
 
 Use a private account. Keep the host and hypervisor updated, encrypt storage and swap, and protect the build directory. You need roughly 6 GiB guest RAM plus host overhead and space for the Docker worker, the guest files and backups. Hardware virtualization with KVM is preferable. Without access to /dev/kvm the launcher uses QEMU software emulation, which can take several minutes to load Docker and start each CLI.

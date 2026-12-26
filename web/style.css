@@ -406,9 +406,9 @@
     overflow-wrap: anywhere;
     outline-offset: -2px;
   }
-  .history-block:not(:last-child) {
+  .history-block {
     content-visibility: auto;
-    contain-intrinsic-size: auto 2800px;
+    contain-intrinsic-size: auto 960px;
   }
   .message {
     margin-block: 22px;
