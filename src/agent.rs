@@ -236,6 +236,24 @@ pub async fn run(p: &Path, mut prompt: String, files: Vec<String>) -> io::Result
 mod tests {
     use super::*;
     #[test]
+    fn conversation_fixtures_match_cli_parser() {
+        let chats: Value =
+            serde_json::from_str(include_str!("../tests/conversations.json")).unwrap();
+        for session in chats.as_array().unwrap() {
+            let mut parser = Parser::default();
+            for record in session["events"].as_array().unwrap() {
+                if let Some(raw) = record.get("cli") {
+                    assert_eq!(
+                        parser.parse(raw).unwrap_or(Value::Null),
+                        record["out"],
+                        "{}",
+                        session["title"]
+                    );
+                }
+            }
+        }
+    }
+    #[test]
     fn claude_partial_text_is_not_repeated() {
         let mut p = Parser::default();
         let delta =

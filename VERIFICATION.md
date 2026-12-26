@@ -6,7 +6,7 @@ These are integration and functional checks in a Linux cloud environment. Neithe
 
 | Layer | Evidence |
 | --- | --- |
-| Rust | Optimized x86-64 Linux build, rustfmt, Clippy with warnings denied, eleven unit tests |
+| Rust | Optimized x86-64 Linux build, rustfmt, Clippy with warnings denied, twelve unit tests |
 | Worker | Docker rootless engine, Linux containers running as UID 1000, private tmpfs and no bind mounts. The staged build used npm ci with the included lockfile, Codex CLI 0.180.0 and Claude Code 2.1.358. |
 | Phone interface | Chromium emulating a 390 × 844 touch phone, using a virtual CTAP2 authenticator |
 | HTTPS | Local TLS forwarding proxy, generated test hostname, temporary private CA and a separate Chromium trust database. Certificate validation was enabled. Browser verified a secure context, HSTS, WebAuthn login and the Secure, HttpOnly, SameSite=Strict, __Host- cookie. |
@@ -312,3 +312,43 @@ codex import, deduplication and isolated continuation passed
 claude import, deduplication and isolated continuation passed
 Restart, passkey persistence and logout passed
 ```
+
+## Relay 3.3 conversation rendering
+
+The shared [sample conversations](tests/conversations.json) pair selected raw events from the two CLI protocols with the events the UI consumes. The Rust test runs each raw event through a new parser per conversation and compares the result with the expected event, including suppressed duplicates. The browser test feeds those expected events through a simulated event stream. User input, files and archived records enter at the Relay event layer. The mock does not exercise the network or create downloadable files.
+
+Run these commands from the repository root with Chromium and Python Playwright installed.
+
+```sh
+cargo test --locked --release
+python tests/conversations.py /tmp/relay-screens
+python tests/load.py
+python tests/replay_profile.py web --slow 4 --runs 3
+```
+
+Twelve Rust tests passed. Chromium checked seven cases at 320×568, 412×915, 844×390 and 1360×960, then captured a phone session picker. Checks cover code and exact copy text using a mock clipboard, task lists, a table, a quotation, attachments, diffs, tool updates, an unfinished stream, a failed turn, imported timestamps, an unbroken string and literal HTML. No page errors or horizontal page or conversation overflow were observed. Code and tables can scroll independently. These are viewport checks in Chromium. Physical phones, mobile keyboards, Safari and every possible CLI output variant remain unverified.
+
+Before the scroll timing change, the standalone synthetic replay preserved the draft and consumed 1,801 messages and 12,000 streamed characters. The 95th percentile frame gap was 17 ms and the maximum was 33 ms. The malformed update, reconnect and layout checks passed.
+
+### Scroll timing and remaining stalls
+
+With a concurrent build and other browser tests active, Chromium at 4× slowdown reproduced a 217 ms gap on 3.2. An early 3.3 run reached 883 ms in a separate throttled experiment. The profiler now includes callback names, duration and forced layout time in the slowest observed long animation frame. In one trace, 344 ms of a 348 ms history update was forced layout. In another, a 451 ms update spent 393 ms there. These observations identify a repeatable source of delay. They cannot establish what happened in the original untraced stall.
+
+The shipped UI moves the scroll height read to the next animation frame, allowing the browser to lay out newly appended groups first. A second pass at the end follows the last message as previously offscreen groups become visible. Both passes check the active stream and respect manual scrolling. Two other experiments with smaller groups and less frequent scrolling still saw 717 ms and 483 ms gaps respectively under throttling.
+
+| Chromium speed | Scroll measurement | Runs | Median replay | Median p95 frame gap | Worst gap | Worst key delay |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Normal | Immediate | 4 | 926.5 ms | 17 ms | 150 ms | 141 ms |
+| Normal | Next frame | 4 | 941 ms | 17 ms | 50 ms | 31 ms |
+| 4× slower | Immediate | 2 | 4903.5 ms | 58.5 ms | 583 ms | 107 ms |
+| 4× slower | Next frame | 2 | 7516 ms | 116.5 ms | 533 ms | 79 ms |
+
+The normal-speed runs favored the next frame for worst-case typing and frame gaps. At 4× slowdown the next-frame runs took longer and had higher p95 gaps. The host also recorded more CPU throttling in those runs. In a 331 ms long animation frame Chromium reported no script time and only 2 ms after the start of layout. The measurements include browser scheduling and host contention. Sample sizes are small and the order alternated. The throttled test still exceeded 500 ms, so reliable responsiveness under severe load remains open.
+
+### Final build checks
+
+The Linux and Windows x64 builds compiled. Rust formatting, Clippy with warnings denied, Python linting and web formatting passed. The Windows binary was cross-compiled only. The final UI passed two standalone replay runs with p95 / maximum frame gaps of 17 / 33 ms and 50 / 83 ms. The second ran alongside builds and integration tests. It also verified that after scrolling to the first messages, a new chunk appeared at the end without taking the reader back to the bottom.
+
+The Docker integration exercised both real CLI programs against local inference fixtures. It passed uploads, byte-checked downloads, resume, replay, vault persistence, wrong-passphrase rejection, imports from both generated transcripts and migration of a legacy attachment. The QEMU checks above apply to 3.2. The 3.3 UI ran in host Chromium.
+
+Deduplication and isolated continuation passed for both imported providers. Restart, passkey persistence, logout, HTTPS certificate verification, HSTS and secure cookies passed. The virtual key remained unenrolled under the strict policy. The production server workload created 120 sessions, rejected eight invalid requests and served 80 list reads. The accompanying browser replay used synthetic events and reached an 83 ms p95 and 133 ms maximum frame gap. It passed the four layout checks, scroll-back check, malformed update handling and reconnect check.

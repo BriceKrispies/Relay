@@ -69,6 +69,20 @@ def replay(page, errors):
     print("Replay", metrics, flush=True)
     assert metrics["messages"] == 1801 and metrics["characters"] == 12000
     assert metrics["p95_ms"] < 100 and metrics["worst_ms"] < 500
+    # Reading an earlier message must survive a new chunk and its deferred scroll.
+    page.evaluate("""async () => {
+      const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+      await frame(); await frame();
+      const article=document.querySelector("article");
+      article.scrollTop=0;
+      await frame(); await frame();
+      feed.onmessage({data:JSON.stringify({role:"delta",text:"MORE"})});
+      await frame(); await frame(); await frame();
+    }""")
+    assert page.evaluate("""()=>{
+      const a=document.querySelector('article');
+      return a.textContent.endsWith("MORE") && a.scrollTop < a.clientHeight
+    }""")
     for w, h in [(320, 568), (390, 844), (844, 390), (1280, 800)]:
         page.set_viewport_size({"width": w, "height": h})
         page.set_input_files(

@@ -1,0 +1,453 @@
+[
+  {
+    "title": "Smooth out history replay",
+    "provider": "codex",
+    "events": [
+      {
+        "out": {
+          "role": "user",
+          "text": "Why does replay slow down when I open a long conversation? Show me the fix in Rust."
+        }
+      },
+      {
+        "cli": {
+          "type": "item.started",
+          "item": {
+            "type": "command_execution"
+          }
+        },
+        "out": {
+          "role": "activity",
+          "text": "command_execution"
+        }
+      },
+      {
+        "cli": {
+          "type": "item.completed",
+          "item": {
+            "type": "agent_message",
+            "text": "The renderer was updating after **every event**. I grouped events into small batches so the UI gets time to handle input.\n\n```rust\nconst BATCH: usize = 24;\n\nfor group in events.chunks(BATCH) {\n    render(group);\n    yield_now().await;\n}\n```\n\n- [x] Keep messages in order\n- [x] Preserve the draft while scrolling"
+          }
+        },
+        "out": {
+          "role": "assistant",
+          "text": "The renderer was updating after **every event**. I grouped events into small batches so the UI gets time to handle input.\n\n```rust\nconst BATCH: usize = 24;\n\nfor group in events.chunks(BATCH) {\n    render(group);\n    yield_now().await;\n}\n```\n\n- [x] Keep messages in order\n- [x] Preserve the draft while scrolling"
+        }
+      },
+      {
+        "cli": {
+          "type": "turn.completed"
+        },
+        "out": null
+      },
+      {
+        "out": {
+          "role": "files",
+          "files": [
+            "22222222222222222222222222222222-replay.patch"
+          ]
+        }
+      },
+      {
+        "out": {
+          "role": "end",
+          "text": ""
+        }
+      }
+    ],
+    "id": "1"
+  },
+  {
+    "title": "Compare replay benchmarks",
+    "provider": "claude",
+    "events": [
+      {
+        "out": {
+          "role": "user",
+          "text": "Summarize this benchmark for the team. What changed the most?",
+          "files": [
+            "11111111111111111111111111111111-replay.csv"
+          ]
+        }
+      },
+      {
+        "cli": {
+          "type": "stream_event",
+          "event": {
+            "type": "content_block_start",
+            "content_block": {
+              "type": "tool_use",
+              "name": "Read"
+            }
+          }
+        },
+        "out": {
+          "role": "activity",
+          "text": "Read"
+        }
+      },
+      {
+        "cli": {
+          "type": "stream_event",
+          "event": {
+            "type": "content_block_delta",
+            "delta": {
+              "type": "text_delta",
+              "text": "**Layout work** fell the most. "
+            }
+          }
+        },
+        "out": {
+          "role": "delta",
+          "text": "**Layout work** fell the most. "
+        }
+      },
+      {
+        "cli": {
+          "type": "stream_event",
+          "event": {
+            "type": "content_block_delta",
+            "delta": {
+              "type": "text_delta",
+              "text": "During the build, median layout time dropped by **79%**.\n\n"
+            }
+          }
+        },
+        "out": {
+          "role": "delta",
+          "text": "During the build, median layout time dropped by **79%**.\n\n"
+        }
+      },
+      {
+        "cli": {
+          "type": "stream_event",
+          "event": {
+            "type": "content_block_delta",
+            "delta": {
+              "type": "text_delta",
+              "text": "| Metric | Before | After |\n| --- | --- | --- |\n| Replay | 2.93 s | 1.44 s |\n| Layout | 840 ms | 173 ms |\n| Key delay | 39 ms | 29 ms |\n\n"
+            }
+          }
+        },
+        "out": {
+          "role": "delta",
+          "text": "| Metric | Before | After |\n| --- | --- | --- |\n| Replay | 2.93 s | 1.44 s |\n| Layout | 840 ms | 173 ms |\n| Key delay | 39 ms | 29 ms |\n\n"
+        }
+      },
+      {
+        "cli": {
+          "type": "stream_event",
+          "event": {
+            "type": "content_block_delta",
+            "delta": {
+              "type": "text_delta",
+              "text": "> The results cover six paired runs. A physical phone may behave differently."
+            }
+          }
+        },
+        "out": {
+          "role": "delta",
+          "text": "> The results cover six paired runs. A physical phone may behave differently."
+        }
+      },
+      {
+        "cli": {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "**Layout work** fell the most. During the build, median layout time dropped by **79%**.\n\n| Metric | Before | After |\n| --- | --- | --- |\n| Replay | 2.93 s | 1.44 s |\n| Layout | 840 ms | 173 ms |\n| Key delay | 39 ms | 29 ms |\n\n> The results cover six paired runs. A physical phone may behave differently."
+              }
+            ]
+          }
+        },
+        "out": null
+      },
+      {
+        "cli": {
+          "type": "result",
+          "subtype": "success",
+          "is_error": false
+        },
+        "out": null
+      },
+      {
+        "out": {
+          "role": "files",
+          "files": [
+            "22222222222222222222222222222222-benchmark-summary.md"
+          ]
+        }
+      },
+      {
+        "out": {
+          "role": "end",
+          "text": ""
+        }
+      }
+    ],
+    "id": "2"
+  },
+  {
+    "title": "Review the rendering patch",
+    "provider": "codex",
+    "events": [
+      {
+        "out": {
+          "role": "user",
+          "text": "Show me what changed in the event loop."
+        }
+      },
+      {
+        "cli": {
+          "type": "item.completed",
+          "item": {
+            "type": "file_change"
+          }
+        },
+        "out": {
+          "role": "activity",
+          "text": "file_change"
+        }
+      },
+      {
+        "cli": {
+          "type": "item.completed",
+          "item": {
+            "type": "agent_message",
+            "text": "### Smaller updates\nThe old loop attached each message separately. Now it appends one fragment.\n\n```diff\n- log.append(message);\n+ batch.append(message);\n+ log.append(batch);\n```\n\nUse `requestAnimationFrame` to schedule the next batch."
+          }
+        },
+        "out": {
+          "role": "assistant",
+          "text": "### Smaller updates\nThe old loop attached each message separately. Now it appends one fragment.\n\n```diff\n- log.append(message);\n+ batch.append(message);\n+ log.append(batch);\n```\n\nUse `requestAnimationFrame` to schedule the next batch."
+        }
+      },
+      {
+        "out": {
+          "role": "end",
+          "text": ""
+        }
+      }
+    ],
+    "id": "3"
+  },
+  {
+    "title": "Check mobile layouts",
+    "provider": "claude",
+    "busy": true,
+    "events": [
+      {
+        "out": {
+          "role": "user",
+          "text": "Check the composer on the smallest phone first."
+        }
+      },
+      {
+        "cli": {
+          "type": "stream_event",
+          "event": {
+            "type": "content_block_start",
+            "content_block": {
+              "type": "tool_use",
+              "name": "Read"
+            }
+          }
+        },
+        "out": {
+          "role": "activity",
+          "text": "Read"
+        }
+      },
+      {
+        "cli": {
+          "type": "stream_event",
+          "event": {
+            "type": "content_block_start",
+            "content_block": {
+              "type": "tool_use",
+              "name": "Edit"
+            }
+          }
+        },
+        "out": {
+          "role": "activity",
+          "text": "Edit"
+        }
+      },
+      {
+        "cli": {
+          "type": "stream_event",
+          "event": {
+            "type": "content_block_delta",
+            "delta": {
+              "type": "text_delta",
+              "text": "At 320 pixels wide, the filename wraps onto a second line. "
+            }
+          }
+        },
+        "out": {
+          "role": "delta",
+          "text": "At 320 pixels wide, the filename wraps onto a second line. "
+        }
+      },
+      {
+        "cli": {
+          "type": "stream_event",
+          "event": {
+            "type": "content_block_delta",
+            "delta": {
+              "type": "text_delta",
+              "text": "I’m checking the landscape layout now…"
+            }
+          }
+        },
+        "out": {
+          "role": "delta",
+          "text": "I’m checking the landscape layout now…"
+        }
+      }
+    ],
+    "id": "4"
+  },
+  {
+    "title": "Recover an interrupted reply",
+    "provider": "claude",
+    "events": [
+      {
+        "out": {
+          "role": "user",
+          "text": "Continue the migration plan."
+        }
+      },
+      {
+        "cli": {
+          "type": "stream_event",
+          "event": {
+            "type": "content_block_delta",
+            "delta": {
+              "type": "text_delta",
+              "text": "First, back up the encrypted vault."
+            }
+          }
+        },
+        "out": {
+          "role": "delta",
+          "text": "First, back up the encrypted vault."
+        }
+      },
+      {
+        "cli": {
+          "type": "result",
+          "subtype": "error",
+          "is_error": true
+        },
+        "out": null
+      },
+      {
+        "out": {
+          "role": "end",
+          "text": "Turn failed. Check Docker, the worker image, provider credentials and workspace limits."
+        }
+      },
+      {
+        "out": {
+          "role": "user",
+          "text": "Please try again."
+        }
+      },
+      {
+        "cli": {
+          "type": "stream_event",
+          "event": {
+            "type": "content_block_delta",
+            "delta": {
+              "type": "text_delta",
+              "text": "### Recovery plan\n1. Stop Relay.\n2. Copy `vault.raw` to encrypted storage.\n3. Verify the backup before migration."
+            }
+          }
+        },
+        "out": {
+          "role": "delta",
+          "text": "### Recovery plan\n1. Stop Relay.\n2. Copy `vault.raw` to encrypted storage.\n3. Verify the backup before migration."
+        }
+      },
+      {
+        "cli": {
+          "type": "assistant",
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "### Recovery plan\n1. Stop Relay.\n2. Copy `vault.raw` to encrypted storage.\n3. Verify the backup before migration."
+              }
+            ]
+          }
+        },
+        "out": null
+      },
+      {
+        "out": {
+          "role": "end",
+          "text": ""
+        }
+      }
+    ],
+    "id": "5"
+  },
+  {
+    "title": "Inspect imported conversation",
+    "provider": "codex",
+    "archive": true,
+    "events": [
+      {
+        "out": {
+          "role": "user",
+          "text": "Where should I start?",
+          "time": "2026-01-10T13:33:00Z"
+        }
+      },
+      {
+        "out": {
+          "role": "assistant",
+          "text": "Start with **README.md** and run the tests locally.",
+          "time": "2026-01-10T13:34:00Z"
+        }
+      }
+    ],
+    "id": "6"
+  },
+  {
+    "title": "Test literal output",
+    "provider": "codex",
+    "events": [
+      {
+        "out": {
+          "role": "user",
+          "text": "Keep these strings literal."
+        }
+      },
+      {
+        "cli": {
+          "type": "item.completed",
+          "item": {
+            "type": "agent_message",
+            "text": "<b>plain</b> ![icon](https://example.invalid/icon.png)\n\n```txt\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          }
+        },
+        "out": {
+          "role": "assistant",
+          "text": "<b>plain</b> ![icon](https://example.invalid/icon.png)\n\n```txt\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+        }
+      },
+      {
+        "out": {
+          "role": "end",
+          "text": ""
+        }
+      }
+    ],
+    "id": "7"
+  }
+]

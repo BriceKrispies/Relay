@@ -1,4 +1,4 @@
-# Relay 3.2.1
+# Relay 3.3
 
 Relay is a Rust server with an embedded mobile web app. On your phone, switch between Codex and Claude Code, create sessions, browse old chats, send prompts and files, and download results. The host only listens on 127.0.0.1:8787. Remote access uses Tailscale Serve, HTTPS and WebAuthn. No phone SDK or app store is required.
 
@@ -7,6 +7,20 @@ Relay is a Rust server with an embedded mobile web app. On your phone, switch be
 **Recommended deployment for sensitive work** — Build the worker below, then follow the [dedicated disposable VM guide](vm/README.md) on x86-64 Linux. Running the platform executable directly skips the VM boundary. The VM launcher uses the same origin and WebAuthn settings as the native server. Windows includes a native server for Docker Desktop. Only the Linux VM deployment has been exercised.
 
 Relay 3 keeps the encrypted Relay 2 vault format. Back up the closed vault first. Review previously imported data and saved workspaces for secrets before resuming. Rotate keys that previous workers could access.
+
+### Conversation previews in 3.3
+
+Assistant replies now show fenced code with a Copy button, colored diffs, tables, quotes, lists and checkboxes. Partial replies stay readable during streaming. Formatting runs when a reply finishes. Very large replies fall back to plain text. Model output cannot embed active HTML or fetch remote images through the formatter.
+
+These Chromium screenshots use synthetic conversations. The Rust code and benchmark discussion in the screenshots are sample chat content. See [verification](VERIFICATION.md) for measured results.
+
+![Desktop Codex conversation with a code block, checklist and attachment](screenshots/codex-desktop.png)
+
+| Codex on mobile | Claude Code on mobile |
+| --- | --- |
+| ![Rust snippet](screenshots/codex-412.png) | ![Benchmark table](screenshots/claude-412.png) |
+
+[Session picker](screenshots/sessions.png) · [Diff](screenshots/diff-412.png) · [Live reply](screenshots/streaming-412.png) · [Error recovery](screenshots/recovery-412.png) · [Imported history](screenshots/archive-412.png)
 
 ### Changes in 3.2.1
 

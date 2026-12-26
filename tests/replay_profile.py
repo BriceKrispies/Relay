@@ -56,7 +56,9 @@ def measure(browser, root, slow):
       if(PerformanceObserver.supportedEntryTypes.includes('long-animation-frame')){
         new PerformanceObserver(l=>{for(const f of l.getEntries()){
           sample.frames.push([Math.round(f.duration), Math.round(f.scripts.reduce((s,v)=>s+v.duration,0)),
-          f.styleAndLayoutStart?Math.round(f.startTime+f.duration-f.styleAndLayoutStart):0])
+          f.styleAndLayoutStart?Math.round(f.startTime+f.duration-f.styleAndLayoutStart):0,
+          f.scripts.map(s=>[s.sourceFunctionName||s.invoker,Math.round(s.duration),
+                            Math.round(s.forcedStyleAndLayoutDuration)]).sort((a,b)=>b[1]-a[1]).slice(0,3)])
         }}).observe({type:'long-animation-frame'});
       }
       sample.t=performance.now();startReplay()

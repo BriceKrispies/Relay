@@ -97,6 +97,10 @@ async function refresh() {
   render();
 }
 function render() {
+  $("#room").dataset.provider = provider;
+  $("#topic").textContent =
+    rows.find((r) => r.id === id)?.title || "New conversation";
+
   $("#list").replaceChildren();
   for (const p of Object.keys(names))
     $("#" + p).classList.toggle("active", p === provider);
@@ -125,6 +129,7 @@ function render() {
 }
 function status(running) {
   busy = running;
+  $("#state").classList.toggle("working", busy);
   $("#state").textContent = busy ? "● Working" : "● Ready";
   $("#submit").disabled = busy || submitting;
 }
@@ -145,18 +150,170 @@ log.onscroll = () => {
   previousTop = top;
 };
 new ResizeObserver(bottom).observe(log);
+// Render a bounded Markdown subset using text nodes only. External content stays inert.
+function inline(parent, text) {
+  if (text.length > 8192) {
+    parent.append(text);
+    return;
+  }
+  let at = 0;
+  for (const m of text.matchAll(
+    /`([^`\n]+)`|\*\*([^*\n]+)\*\*|\*([^*\n]+)\*/g,
+  )) {
+    parent.append(
+      text.slice(at, m.index),
+      node(m[1] ? "code" : m[2] ? "b" : "em", m[1] || m[2] || m[3]),
+    );
+    at = m.index + m[0].length;
+  }
+  parent.append(text.slice(at));
+}
+function snippet(lang, src) {
+  const card = node("div", "", "snippet"),
+    bar = node("div", "", "codebar"),
+    copy = node("button", "Copy"),
+    pre = node("pre");
+  copy.type = "button";
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(src);
+      copy.textContent = "Copied";
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents(pre);
+      const sel = getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      copy.textContent = "Selected";
+    }
+    setTimeout(() => (copy.textContent = "Copy"), 1600);
+  };
+  bar.append(node("span", lang || "text"), copy);
+  const tokens = src.match(
+    /"[^"\n]*"|\/\/[^\n]*|\b(?:fn|let|mut|const|function|return|async|await|pub|use|def|if|else|true|false|import|from|class|impl|for|in|struct)\b|\b\d+\b/g,
+  );
+  if (lang === "diff") {
+    for (const line of src.split("\n"))
+      pre.append(
+        node(
+          "span",
+          line + "\n",
+          line.startsWith("+") ? "add" : line.startsWith("-") ? "del" : "",
+        ),
+      );
+  } else if (
+    tokens &&
+    tokens.length < 500 &&
+    /^(rs|rust|js|ts|typescript|javascript|py|python|json)$/.test(lang)
+  ) {
+    let at = 0;
+    for (const token of tokens) {
+      const pos = src.indexOf(token, at);
+      pre.append(
+        src.slice(at, pos),
+        node(
+          "span",
+          token,
+          token.startsWith('"')
+            ? "literal"
+            : token.startsWith("/")
+              ? "comment"
+              : "keyword",
+        ),
+      );
+      at = pos + token.length;
+    }
+    pre.append(src.slice(at));
+  } else pre.textContent = src;
+  card.append(bar, pre);
+  return card;
+}
+function rich(m, text) {
+  if (!/[`*\n]/.test(text) || text.length > 32000) return;
+  const lines = text.split(/\r?\n/);
+  if (lines.length > 500 || (text.match(/[`*|]/g) || []).length > 1000) return;
+  const body = node("div", "", "prose");
+  const cells = (line) =>
+    line
+      .trim()
+      .replace(/^\||\|$/g, "")
+      .split("|")
+      .map((x) => x.trim());
+  let list = null;
+  for (let i = 0; i < lines.length; i++) {
+    const s = lines[i],
+      fence = s.match(/^\s*```([\w#+.-]*)\s*$/),
+      bullet = s.match(/^\s*([-+*]|\d+\.)\s+(.+)$/);
+    if (!bullet) list = null;
+    if (!s.trim()) continue;
+    if (fence) {
+      let end = i + 1;
+      while (end < lines.length && !/^\s*```\s*$/.test(lines[end])) end++;
+      body.append(snippet(fence[1], lines.slice(i + 1, end).join("\n")));
+      i = end;
+    } else if (
+      s.includes("|") &&
+      lines[i + 1]?.includes("|") &&
+      cells(lines[i + 1]).every((c) => /^:?-{3,}:?$/.test(c))
+    ) {
+      const wrap = node("div", "", "tablewrap"),
+        table = node("table");
+      function row(line, tag) {
+        const tr = node("tr");
+        for (const part of cells(line)) {
+          const c = node(tag);
+          inline(c, part);
+          tr.append(c);
+        }
+        table.append(tr);
+      }
+      row(s, "th");
+      i++;
+      while (lines[i + 1]?.includes("|")) row(lines[++i], "td");
+      wrap.append(table);
+      body.append(wrap);
+    } else if (bullet) {
+      const tag = bullet[1].endsWith(".") ? "ol" : "ul";
+      if (!list || list.localName !== tag) {
+        list = node(tag);
+        if (tag === "ol") list.start = parseInt(bullet[1]);
+        body.append(list);
+      }
+      const li = node("li"),
+        task = bullet[2].match(/^\[([xX ])\] (.*)$/);
+      if (task) {
+        li.className = "task";
+        li.append(node("span", task[1] === " " ? "○" : "✓"));
+      }
+      inline(li, task ? task[2] : bullet[2]);
+      list.append(li);
+    } else {
+      const heading = /^#{1,6} /.test(s),
+        quote = s.startsWith("> ");
+      const el = node(heading ? "h4" : quote ? "blockquote" : "p");
+      inline(el, s.replace(/^(#{1,6}|>) /, ""));
+      body.append(el);
+    }
+  }
+  if (body.childElementCount) m.replaceChild(body, m.lastChild);
+}
+function finishText() {
+  if (!last) return;
+  const current = last;
+  last = null;
+  if (current.lastChild.nodeType === Node.TEXT_NODE)
+    rich(current, current.lastChild.data);
+}
+
 function show(e, block) {
   if (e.role === "delta" && last) {
     if (last.lastChild.nodeType === Node.TEXT_NODE)
       last.lastChild.appendData(e.text);
     else last.append(document.createTextNode(e.text));
   } else {
-    last = null;
+    finishText();
     if (e.role === "activity")
-      block.append(
-        node("small", "› " + e.text.replaceAll("_", " ")),
-        node("br"),
-      );
+      block.append(node("div", e.text.replaceAll("_", " "), "activity"));
     else if (e.role === "end") {
       if (e.text) block.append(node("p", e.text, "error"));
     } else {
@@ -165,9 +322,10 @@ function show(e, block) {
         m.append(node("small", new Date(e.time).toLocaleString()));
       if (e.role !== "files")
         m.append(
-          node("b", e.role === "user" ? "You" : names[provider]),
+          node("b", e.role === "user" ? "You" : names[provider], "author"),
           document.createTextNode(e.text),
         );
+      if (e.role === "assistant") rich(m, e.text);
       for (const file of e.files || []) {
         const a = node("a", "↓ " + file.slice(33));
         a.href =
@@ -232,6 +390,7 @@ function select(next, preserve = false) {
     do {
       const e = pending[head++];
       if (e.role === "state") {
+        if (!e.running) finishText();
         if (!e.running || !busy || $("#state").textContent !== "● Working") {
           status(e.running);
           refresh().catch(notice);
@@ -261,11 +420,16 @@ function select(next, preserve = false) {
         log.firstElementChild.remove();
       log.append(batch);
     }
-    bottom();
+    // Measure after paint, before the next batch changes the document.
     lastScroll = performance.now();
-    if (follow && !queued && pending.length > 1)
+    if (follow)
       requestAnimationFrame(() => {
-        if (source === stream) bottom();
+        if (source !== stream) return;
+        bottom();
+        if (!queued && follow)
+          requestAnimationFrame(() => {
+            if (source === stream) bottom();
+          });
       });
     if (head < pending.length) requestAnimationFrame(flush);
     else {

@@ -370,3 +370,393 @@ article {
     padding-block: 10px;
   }
 }
+
+/* Conversation and provider identity */
+#room {
+  background: #fcfcfa;
+  --accent: #2151ac;
+  --wash: #e6edff;
+  --symbol: "›_";
+}
+#room[data-provider="claude"] {
+  --accent: #b4502d;
+  --wash: #fae8dd;
+  --symbol: "✷";
+}
+header {
+  background: white;
+  min-width: 0;
+  padding: 15px 4%;
+  gap: 12px;
+}
+#heading {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-width: 0;
+  flex: 1;
+}
+#topic {
+  font-size: 14px;
+  color: #61716b;
+  border-left: 1px solid #dce5e2;
+  padding-left: 14px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+#heading strong,
+.author {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-shrink: 0;
+  letter-spacing: -0.25px;
+}
+#heading strong::before,
+.message > .author::before {
+  content: var(--symbol);
+  display: inline-grid;
+  place-items: center;
+  background: var(--wash);
+  color: var(--accent);
+  font: bold 16px/1 monospace;
+  letter-spacing: -1px;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+}
+#room[data-provider="claude"] strong::before,
+#room[data-provider="claude"] .author::before {
+  font: 23px/1 system-ui;
+}
+#state {
+  border-radius: 20px;
+  color: #226344;
+  background: #e9f5ec;
+  padding: 5px 10px;
+  font: 600 12px system-ui;
+  white-space: nowrap;
+}
+#state.working {
+  color: #905500;
+  background: #fff0d6;
+}
+article {
+  padding: 12px max(5%, (100% - 764px)/2) 24px;
+  line-height: 1.62;
+}
+.message > .author {
+  display: flex;
+  color: #162f2c;
+  font-size: 15px;
+  margin-bottom: 11px;
+}
+.message > small {
+  float: right;
+  font: 12px system-ui;
+  color: #65736f;
+  margin: 4px 0 5px 8px;
+}
+.message.user > .author {
+  display: none;
+}
+.message.user {
+  border-radius: 18px 18px 4px 18px;
+  background: #e4f0e9;
+  color: #133b31;
+  max-width: 85%;
+  padding: 13px 18px;
+}
+.message.user > small {
+  float: none;
+  display: block;
+  margin: 0 0 6px;
+}
+.message a {
+  display: block;
+  max-width: 100%;
+  width: fit-content;
+  text-decoration: none;
+  border-radius: 10px;
+  padding: 8px 13px;
+  margin-top: 10px;
+  border: 1px solid #cbdcd3;
+  background: white;
+  color: #205647;
+  overflow-wrap: anywhere;
+}
+.activity {
+  color: #65756e;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font:
+    13px/1.6 ui-monospace,
+    monospace;
+  margin: 6px 0;
+}
+.activity:before {
+  content: "›";
+  display: grid;
+  place-content: center;
+  border: 1px solid #cad8d1;
+  color: #527367;
+  width: 17px;
+  height: 17px;
+  border-radius: 6px;
+  flex: none;
+  font-weight: 700;
+}
+.error {
+  background: #fff1ed;
+  border-left: 3px solid #d16c4d;
+  border-radius: 6px;
+  padding: 12px 16px;
+}
+.prose {
+  white-space: normal;
+}
+.prose b {
+  display: inline;
+  font: inherit;
+  font-weight: 670;
+  color: inherit;
+}
+.prose p,
+.prose ul,
+.prose ol,
+.prose blockquote {
+  margin: 10px 0;
+}
+.prose h4 {
+  font-size: 1.13em;
+  margin: 16px 0 5px;
+  line-height: 1.35;
+  letter-spacing: -0.3px;
+}
+.prose > :first-child {
+  margin-top: 0;
+}
+.prose blockquote {
+  border-left: 3px solid #81a592;
+  padding: 5px 15px;
+  color: #45645a;
+}
+.prose code {
+  font:
+    0.89em ui-monospace,
+    monospace;
+  color: #12584a;
+  background: #eaf0ec;
+  border-radius: 5px;
+  padding: 2px 5px;
+  white-space: pre-wrap;
+}
+.prose ul,
+.prose ol {
+  padding-left: 23px;
+}
+.prose li {
+  margin: 4px 0;
+}
+.prose .task {
+  list-style: none;
+}
+.task span {
+  margin-left: -23px;
+  display: inline-block;
+  width: 23px;
+  font-weight: bold;
+  color: #22834e;
+}
+.snippet,
+.tablewrap {
+  margin: 14px 0;
+  border-radius: 13px;
+  overflow: hidden;
+}
+.snippet {
+  color: #ecf2ed;
+  background: #142e2f;
+  font:
+    13.5px/1.65 ui-monospace,
+    monospace;
+}
+.codebar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: #203e3f;
+  color: #c1dad0;
+  padding: 4px 8px 4px 17px;
+  font: 600 12px system-ui;
+}
+.codebar span {
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  font-size: 10px;
+}
+.codebar button {
+  padding: 6px 10px;
+  border-radius: 7px;
+}
+.codebar button:before {
+  content: "⧉";
+  margin-right: 6px;
+}
+.snippet pre {
+  overflow: auto;
+  white-space: pre;
+  margin: 0;
+  padding: 15px 17px;
+  tab-size: 2;
+  max-height: 52dvh;
+}
+.keyword {
+  color: #89dcf5;
+}
+.literal,
+.add {
+  color: #c0f498;
+}
+.comment {
+  color: #9cbbb0;
+}
+.del {
+  color: #ffb6a6;
+}
+.tablewrap {
+  border: 1px solid #d9e2de;
+  overflow: auto;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  background: white;
+  font-size: 0.91em;
+  white-space: nowrap;
+}
+th,
+td {
+  padding: 10px 14px;
+  text-align: left;
+}
+th {
+  font-weight: 650;
+  background: #edf3ef;
+}
+td {
+  border-top: 1px solid #e6ede9;
+}
+footer {
+  max-width: 850px;
+}
+#compose {
+  padding: 10px 12px;
+  box-shadow: 0 4px 20px #173b2a0c;
+}
+#attach {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #4d655d;
+  font-size: 14px;
+  padding: 9px;
+}
+#submit {
+  border-radius: 12px;
+  padding: 10px 20px;
+  font-size: 14px;
+}
+#submit:disabled {
+  opacity: 0.6;
+}
+#list button {
+  padding: 12px 13px;
+}
+#list button.active {
+  box-shadow: inset 3px 0 #b4ed9e;
+  border-radius: 4px 11px 11px 4px;
+}
+#list button:not(.active) {
+  color: #d0dfd9;
+}
+aside {
+  background: #102c29;
+}
+#search {
+  background: #183632;
+  border: 1px solid #37554f;
+}
+#logout {
+  font-size: 14px;
+}
+@media (max-width: 700px), (max-height: 500px) and (max-width: 950px) {
+  header {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  #menu {
+    padding: 5px;
+    line-height: 0;
+  }
+  #heading {
+    display: block;
+  }
+  #heading strong {
+    font-size: 15px;
+  }
+  #heading strong:before {
+    display: none;
+  }
+  #topic {
+    display: block;
+    max-width: 100%;
+    padding: 0;
+    border: none;
+    font-size: 12px;
+  }
+  #state {
+    padding: 5px 8px;
+    font-size: 11px;
+  }
+  .message.user {
+    padding: 12px 14px;
+    max-width: 92%;
+  }
+  .message > .author {
+    font-size: 14px;
+  }
+  .snippet {
+    font-size: 12px;
+  }
+  .snippet pre {
+    padding: 13px;
+  }
+  th,
+  td {
+    padding: 8px 10px;
+  }
+  #compose {
+    padding: 7px;
+  }
+  #submit {
+    padding: 9px 16px;
+  }
+  footer {
+    padding-top: 5px;
+  }
+}
+@media (max-height: 500px) {
+  #compose {
+    padding: 4px;
+  }
+  #attach,
+  #submit {
+    padding-block: 6px;
+  }
+  footer {
+    padding-bottom: 4px;
+  }
+}
