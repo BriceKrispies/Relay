@@ -22,14 +22,64 @@ def asset(route):
         route.abort()
 
 
+def canvas(page):
+    return page.evaluate("()=>getComputedStyle(document.body).backgroundColor")
+
+
 def capture(page, name):
     page.evaluate("()=>document.fonts.ready")
     assert page.evaluate("""()=>document.documentElement.scrollWidth<=innerWidth &&
       document.querySelector('article').scrollWidth<=document.querySelector('article').clientWidth+1"""), (
         name
     )
-    if out:
-        page.screenshot(path=out / (name + ".png"))
+    expect(page.locator("html")).to_have_attribute("data-mode", "system")
+    colors = {}
+    for scheme, prefix in [("light", ""), ("dark", "dark-")]:
+        page.emulate_media(color_scheme=scheme)
+        page.wait_for_function(
+            "(mode)=>matchMedia('(prefers-color-scheme: '+mode+')').matches",
+            arg=scheme,
+        )
+        colors[scheme] = canvas(page)
+        if out:
+            page.screenshot(path=out / (prefix + name + ".png"))
+    assert colors["light"] != colors["dark"]
+    return colors
+
+
+def check_appearance(page, colors):
+    # The OS is dark. Select a light override by keyboard, reload the page
+    # and check both the visual state and the selected button's accessible state.
+    menu = page.locator("#menu")
+    appearance = page.get_by_role("group", name="Appearance")
+    light = appearance.get_by_role("button", name="Light theme")
+    dark = appearance.get_by_role("button", name="Dark theme")
+    system = appearance.get_by_role("button", name="System theme")
+    for width, height in [(320, 568), (844, 390)]:
+        page.set_viewport_size({"width": width, "height": height})
+        menu.click()
+        expect(menu).to_have_attribute("aria-expanded", "true")
+        expect(system).to_have_attribute("aria-pressed", "true")
+        for button in (system, light, dark):
+            expect(button).to_be_in_viewport(ratio=1)
+        light.press("Enter")
+        expect(light).to_have_attribute("aria-pressed", "true")
+        assert canvas(page) == colors["light"]
+        page.reload()
+        menu.click()
+        expect(light).to_have_attribute("aria-pressed", "true")
+        assert canvas(page) == colors["light"]
+        dark.click()
+        page.emulate_media(color_scheme="light")
+        assert canvas(page) == colors["dark"]
+        system.click()
+        assert canvas(page) == colors["light"]
+        page.emulate_media(color_scheme="dark")
+        assert canvas(page) == colors["dark"]
+        system.press("Escape")
+        expect(menu).to_be_focused()
+        expect(page.locator("aside")).to_be_hidden()
+    print("Theme override, persistence, system fallback and keyboard access passed")
 
 
 with sync_playwright() as engine:
@@ -121,7 +171,8 @@ with sync_playwright() as engine:
             expect(page.locator(".codebar button")).to_have_text("Copied")
             assert page.evaluate("window.copied") == page.text_content("pre")
             page.click("#menu")
-            capture(page, "sessions")
+            colors = capture(page, "sessions")
         print(names[index], "passed")
+    check_appearance(page, colors)
     assert not errors, errors
     browser.close()

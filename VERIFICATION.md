@@ -352,3 +352,59 @@ The Linux and Windows x64 builds compiled. Rust formatting, Clippy with warnings
 The Docker integration exercised both real CLI programs against local inference fixtures. It passed uploads, byte-checked downloads, resume, replay, vault persistence, wrong-passphrase rejection, imports from both generated transcripts and migration of a legacy attachment. The QEMU checks above apply to 3.2. The 3.3 UI ran in host Chromium.
 
 Deduplication and isolated continuation passed for both imported providers. Restart, passkey persistence, logout, HTTPS certificate verification, HSTS and secure cookies passed. The virtual key remained unenrolled under the strict policy. The production server workload created 120 sessions, rejected eight invalid requests and served 80 list reads. The accompanying browser replay used synthetic events and reached an 83 ms p95 and 133 ms maximum frame gap. It passed the four layout checks, scroll-back check, malformed update handling and reconnect check.
+
+## Relay 3.4 rendering and 3.3 rerun
+
+### Investigating the 533 ms gap
+
+The saved 3.3 sample contains a 525 ms main-thread task. It also reports a 331 ms long animation frame with no attributed script work. Neither record had a start timestamp, so we cannot determine which overlapped the 533 ms gap. A frame gap includes scheduling time. It cannot be equated with time in the JavaScript callback.
+
+Two fresh 4× Chromium timeline traces of 3.3 during the VM run reached 167 and 300 ms. In the latter, one 230 ms renderer task included a 36 ms history callback, layout and painting. Other expensive tasks included layout and paint with short callbacks. The sustained workload repeatedly wrapped a growing 12,000-character line while history insertion and automatic scrolling changed visible groups. Rendering intermediate states was measurable even with a 3 ms JavaScript budget.
+
+Relay now keeps a backlog separate from the live, partially filled group. It commits queued history when caught up, after 24 groups or after 640 ms, whichever comes first at a batch boundary. Live text still starts on the next available frame. After 512 characters, rapid chunks share an 80 ms update interval measured from the previous flush. Incoming chunks cannot postpone the update indefinitely. CSS size, layout and paint containment isolate the conversation within its grid cell. The full history remains in the DOM.
+
+### Comparison method
+
+The baseline was exported from tag v3.3 at commit 66f338f. The redesigned UI and baseline used the same updated Chromium profiler, alternating order each round. Both received 5,000 session entries, 1,800 messages, 12,000 text chunks and a typed draft. The profiler checks the tail without copying the full transcript every frame and includes three frames after the last chunk for scrolling. It records the start and end of the worst gap, its overlap with observed long tasks, and overlapping long animation frames including script attribution. This changes the measurement window from earlier reports.
+
+```sh
+mkdir -p ../baseline33
+git archive v3.3 web | tar -x -C ../baseline33
+python tests/replay_profile.py ../baseline33/web web --runs 4 --slow 4
+python tests/replay_profile.py ../baseline33/web web --runs 4
+python tests/load.py
+python tests/conversations.py ../screens
+```
+
+Timing results below use milliseconds. Replay, cumulative layout and p95 are medians across runs. Gap and key delay are the maxima across runs. Key delay ends at the browser keydown handler. These are shared-host measurements with variable CPU availability and no hardware phone measurements.
+
+| Conditions | UI | Runs | Replay | Layout | p95 | Max gap | Max key delay |
+|---|---|---:|---:|---:|---:|---:|---:|
+| VM and build activity, 4× slowdown | 3.3 | 4 | 7064 | 1982.5 | 191.5 | 433 | 380 |
+| VM and build activity, 4× slowdown | 3.4 | 4 | 2664.5 | 548.5 | 83.5 | 317 | 230 |
+| VM and build activity, normal | 3.3 | 4 | 1413.5 | 185 | 25 | 83 | 83 |
+| VM and build activity, normal | 3.4 | 4 | 1549.5 | 188.5 | 50 | 167 | 102 |
+| VM, no build, normal | 3.3 | 6 | 969 | 119 | 17 | 67 | 28 |
+| VM, no build, normal | 3.4 | 6 | 936.5 | 70.5 | 33 | 100 | 96 |
+
+The worst throttled gap fell from 433 to 317 ms in this comparison. The latter overlapped long tasks for 291 ms. An overlapping 250 ms animation frame attributed 248 ms to the interval after style and layout started and no time to reported scripts. Heavy rendering and scheduling delays remain possible. The 3.3 runs also experienced more CPU throttling in the 4× comparison. The improvement cannot all be assigned to the patch.
+
+On normal-speed runs the change reduced median peak key delay in both sets but increased the largest frame gap. A follow-up four-run experiment compared smaller commits of eight groups, applying content visibility to the last group as well, and the current 24-group cap. The smaller version reached a 67 ms worst gap with 161 ms median layout work. Changing last-group visibility reached 133 ms and 80.5 ms respectively. The selected version reached 50 ms and 75.5 ms. Results vary enough that these small samples do not establish a universal upper bound.
+
+### UI and packaging checks
+
+Both themes rendered seven synthetic conversations at four sizes with two additional session picker captures. The tests checked keyboard access, reload persistence, following the system theme and manual overrides. The standalone replay checked every message and streamed character in order, draft preservation, manual scroll-back during streaming, malformed updates, reconnect and switching away during a delayed session creation. The final standalone run reported a 17 ms p95 and 83 ms maximum gap. The Linux release and Windows cross-build compiled, 12 Rust tests passed, and Rust formatting, Clippy and Python lint passed.
+
+### Released 3.3 guest tests
+
+All three ZIP checksums matched. The launcher test passed. The VM suite ran from the released Linux ZIP with the matching test-provider executable and the unwrapped worker image. It verified disk roles, passkey sign-in, both CLI turns, shutdown and encrypted conversation recovery with a replacement guest. During startup two loopback connection attempts arrived before Relay listened. Authentication proceeded successfully on both boots. Both guests shut down cleanly. The production executable passed the separate early shutdown test, including loopback-only forwarding, the mode endpoint, image load cancellation and a vault header on persistent storage.
+
+The guest results cover 3.3. The 3.4 changes are in the web client and tests. The redesigned client was exercised in host Chromium. Neither build was tested on physical phone hardware or with live provider inference.
+
+### Server stress and recovery
+
+The released 3.3 and redesigned 3.4 production executables each passed registration and origin checks, 120 session creations, eight expected invalid-form rejections and 80 session list reads with concurrency four. Read p95 was 32 ms on 3.3 and 31 ms on 3.4. Each accompanying browser replay had a 17 ms p95 and a 17 ms maximum gap, with four viewport sizes, malformed event handling and reconnection passing. These replays used synthetic events after the server workload. They measure a different workload from the concurrent VM profiles.
+
+The 3.3 recovery suite passed with both actual CLI programs, test-provider responses, transfers, resume, replay, vault checks, transcript import and continuation, and legacy migration. Claude recovered from an intentional partial stream interruption with a retry in the same session. Restart, passkey persistence and logout passed.
+
+The same recovery suite passed on 3.4. Its HTTPS suite passed certificate validation, HSTS, passkey login and secure-cookie checks. Strict mode remained unenrolled with the virtual key. This does not establish successful hardware attestation.

@@ -22,15 +22,21 @@ window.startReplay = () => {
   const gaps = [],
     longTasks = [];
   let previous = performance.now(),
+    worstStart = previous,
+    worstDuration = 0,
     active = true,
     i = 0;
   const observer = new PerformanceObserver((list) =>
-    longTasks.push(...list.getEntries().map((e) => e.duration)),
+    longTasks.push(...list.getEntries()),
   );
   observer.observe({ type: "longtask" });
   function frame(now) {
     if (!active) return;
     if (now > previous) gaps.push(now - previous);
+    if (now - previous > worstDuration) {
+      worstStart = previous;
+      worstDuration = now - previous;
+    }
     previous = now;
     requestAnimationFrame(frame);
   }
@@ -51,6 +57,7 @@ window.startReplay = () => {
   }
   window.finishReplay = () => {
     active = false;
+    longTasks.push(...observer.takeRecords());
     observer.disconnect();
     gaps.sort((a, b) => a - b);
     return {
@@ -63,7 +70,25 @@ window.startReplay = () => {
       frames: gaps.length,
       p95_ms: Math.round(gaps[Math.floor(0.95 * gaps.length)]),
       worst_ms: Math.round(gaps.at(-1)),
-      longTasks,
+      longTasks: longTasks.map((t) => t.duration),
+      // Use the same performance time origin as requestAnimationFrame.
+      // A long task elsewhere in the replay cannot explain this gap.
+      worstFrame: {
+        start: Math.round(worstStart),
+        end: Math.round(worstStart + worstDuration),
+        taskOverlap: Math.round(
+          longTasks.reduce(
+            (sum, t) =>
+              sum +
+              Math.max(
+                0,
+                Math.min(t.startTime + t.duration, worstStart + worstDuration) -
+                  Math.max(t.startTime, worstStart),
+              ),
+            0,
+          ),
+        ),
+      },
     };
   };
   requestAnimationFrame(frame);

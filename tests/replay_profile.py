@@ -58,19 +58,28 @@ def measure(browser, root, slow):
           sample.frames.push([Math.round(f.duration), Math.round(f.scripts.reduce((s,v)=>s+v.duration,0)),
           f.styleAndLayoutStart?Math.round(f.startTime+f.duration-f.styleAndLayoutStart):0,
           f.scripts.map(s=>[s.sourceFunctionName||s.invoker,Math.round(s.duration),
-                            Math.round(s.forcedStyleAndLayoutDuration)]).sort((a,b)=>b[1]-a[1]).slice(0,3)])
+                            Math.round(s.forcedStyleAndLayoutDuration)]).sort((a,b)=>b[1]-a[1]).slice(0,3),Math.round(f.startTime)])
         }}).observe({type:'long-animation-frame'});
       }
       sample.t=performance.now();startReplay()
     }""")
     page.keyboard.type("typing while replaying", delay=12)
     page.wait_for_function(
-        "()=>document.querySelector('article').textContent.endsWith('LAST')",
+        "()=>document.querySelector('article .delta')?.textContent.endsWith('LAST')",
         timeout=30000,
     )
-    data = page.evaluate(
-        "()=>({...finishReplay(),elapsed:Math.round(performance.now()-sample.t),key_delay:Math.round(Math.max(...sample.keys)),slowest:sample.frames.sort((a,b)=>b[0]-a[0])[0]})"
-    )
+    # Include the final deferred scroll and allow performance entries to arrive.
+    data = page.evaluate("""async ()=>{
+      const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+      await frame(); await frame(); await frame();
+      const result=finishReplay();
+      const elapsed=Math.round(performance.now()-sample.t);
+      await frame();
+      const {start,end}=result.worstFrame;
+      const sorted=sample.frames.sort((a,b)=>b[0]-a[0]);
+      return {...result,elapsed,key_delay:Math.round(Math.max(...sample.keys)),
+        slowest:sorted[0],overlapping:sorted.filter(f=>f[4]<end&&f[4]+f[0]>start)};
+    }""")
     end = metrics()
     data.update(
         throttle_ms=round((cpu() - before) / 1000),

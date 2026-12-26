@@ -1,4 +1,4 @@
-# Relay 3.3
+# Relay 3.4
 
 Relay is a Rust server with an embedded mobile web app. On your phone, switch between Codex and Claude Code, create sessions, browse old chats, send prompts and files, and download results. The host only listens on 127.0.0.1:8787. Remote access uses Tailscale Serve, HTTPS and WebAuthn. No phone SDK or app store is required.
 
@@ -8,17 +8,25 @@ Relay is a Rust server with an embedded mobile web app. On your phone, switch be
 
 Relay 3 keeps the encrypted Relay 2 vault format. Back up the closed vault first. Review previously imported data and saved workspaces for secrets before resuming. Rotate keys that previous workers could access.
 
-### Conversation previews in 3.3
+### Appearance and streaming in 3.4
+
+Choose **System**, **Light** or **Dark** on the connection screen or in the session sidebar. System follows the device setting. An explicit choice is saved locally in this browser when storage is available. On a small screen, open the session menu to switch agents, filter conversations or change appearance. Escape closes the menu.
+
+This update uses semantic HTML, vanilla JavaScript and CSS cascade layers with shared color, spacing and typography tokens. It requires a modern browser with support for CSS `light-dark()`. The conversation pane has its own layout boundary. Relay batches history and combines rapid text updates once a reply grows long. See [performance and test results](VERIFICATION.md#relay-34-rendering-and-33-rerun) for the remaining limits.
+
+### Conversation previews
 
 Assistant replies now show fenced code with a Copy button, colored diffs, tables, quotes, lists and checkboxes. Partial replies stay readable during streaming. Formatting runs when a reply finishes. Very large replies fall back to plain text. Model output cannot embed active HTML or fetch remote images through the formatter.
 
 These Chromium screenshots use synthetic conversations. The Rust code and benchmark discussion in the screenshots are sample chat content. See [verification](VERIFICATION.md) for measured results.
 
-![Desktop Codex conversation with a code block, checklist and attachment](screenshots/codex-desktop.png)
+![Dark desktop conversation with code and an attachment](screenshots/dark-codex-desktop.png)
+
+[Light desktop](screenshots/codex-desktop.png) · [Dark session picker](screenshots/dark-sessions.png)
 
 | Codex on mobile | Claude Code on mobile |
 | --- | --- |
-| ![Rust snippet](screenshots/codex-412.png) | ![Benchmark table](screenshots/claude-412.png) |
+| ![Rust snippet](screenshots/codex-412.png) | ![Claude Code table in dark mode](screenshots/dark-claude-412.png) |
 
 [Session picker](screenshots/sessions.png) · [Diff](screenshots/diff-412.png) · [Live reply](screenshots/streaming-412.png) · [Error recovery](screenshots/recovery-412.png) · [Imported history](screenshots/archive-412.png)
 

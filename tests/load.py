@@ -57,7 +57,7 @@ def replay(page, errors):
     page.evaluate("startReplay()")
     page.locator("textarea").press_sequentially("typing while replaying", delay=12)
     page.wait_for_function(
-        "()=>document.querySelector('article').textContent.endsWith('LAST')",
+        "()=>document.querySelector('article .delta')?.textContent.endsWith('LAST')",
         timeout=30000,
     )
     expect(page.locator("textarea")).to_have_value("typing while replaying")
@@ -69,6 +69,14 @@ def replay(page, errors):
     print("Replay", metrics, flush=True)
     assert metrics["messages"] == 1801 and metrics["characters"] == 12000
     assert metrics["p95_ms"] < 100 and metrics["worst_ms"] < 500
+    # Confirm every record after timing so the assertion cannot affect frame gaps.
+    assert page.evaluate("""()=>{
+      const messages = [...document.querySelectorAll('article section')];
+      return messages.slice(0,-1).every((m,i) =>
+        m.classList.contains(i%2 ? 'assistant':'user') &&
+        m.lastChild.data === 'Message '+i+' '+'word '.repeat(30)) &&
+        messages.at(-1).lastChild.data === 'a'.repeat(12000)+'LAST';
+    }""")
     # Reading an earlier message must survive a new chunk and its deferred scroll.
     page.evaluate("""async () => {
       const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
@@ -77,8 +85,14 @@ def replay(page, errors):
       article.scrollTop=0;
       await frame(); await frame();
       feed.onmessage({data:JSON.stringify({role:"delta",text:"MORE"})});
-      await frame(); await frame(); await frame();
     }""")
+    page.wait_for_function(
+        "()=>document.querySelector('article .delta')?.textContent.endsWith('MORE')",
+        timeout=3000,
+    )
+    page.evaluate(
+        "()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(1))))"
+    )
     assert page.evaluate("""()=>{
       const a=document.querySelector('article');
       return a.textContent.endsWith("MORE") && a.scrollTop < a.clientHeight

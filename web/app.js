@@ -10,6 +10,42 @@ const log = $("article"),
   form = $("#compose"),
   nav = $("aside"),
   names = { codex: "Codex", claude: "Claude Code" };
+// Keep the preference local to this origin. Private browsing may disable storage.
+const themeKey = "relay.appearance";
+const scheme = matchMedia("(prefers-color-scheme: dark)");
+function updateChrome() {
+  const mode = document.documentElement.dataset.mode;
+  const dark = mode === "dark" || (mode === "system" && scheme.matches);
+  $('meta[name="theme-color"]').content = dark ? "#131518" : "#fcfbf8";
+}
+function applyTheme(value) {
+  const mode = ["light", "dark"].includes(value) ? value : "system";
+  document.documentElement.dataset.mode = mode;
+  for (const b of document.querySelectorAll("button[data-mode]"))
+    b.setAttribute("aria-pressed", String(mode === b.dataset.mode));
+  updateChrome();
+}
+for (const target of [$("#gate"), $(".preferences")]) {
+  const group = $("#appearance").content.cloneNode(true);
+  for (const b of group.querySelectorAll("button"))
+    b.onclick = () => {
+      applyTheme(b.dataset.mode);
+      try {
+        localStorage.setItem(themeKey, b.dataset.mode);
+      } catch {}
+    };
+  target.append(group);
+}
+let storedMode;
+try {
+  storedMode = localStorage.getItem(themeKey);
+} catch {}
+applyTheme(storedMode);
+scheme.addEventListener("change", updateChrome);
+window.addEventListener("storage", (e) => {
+  if (!e.key || e.key === themeKey) applyTheme(e.newValue);
+});
+
 let provider = "codex",
   id = "",
   rows = [],
@@ -102,8 +138,11 @@ function render() {
     rows.find((r) => r.id === id)?.title || "New conversation";
 
   $("#list").replaceChildren();
-  for (const p of Object.keys(names))
+  $("textarea").placeholder = "Message " + names[provider] + "…";
+  for (const p of Object.keys(names)) {
     $("#" + p).classList.toggle("active", p === provider);
+    $("#" + p).setAttribute("aria-pressed", String(p === provider));
+  }
   const filter = $("#search").value.toLowerCase();
   const matches = rows.filter(
     (x) => x.provider === provider && x.title.toLowerCase().includes(filter),
@@ -115,6 +154,8 @@ function render() {
         (r.title || "New session"),
       r.id === id ? "active" : "",
     );
+    if (r.id === id) b.setAttribute("aria-current", "page");
+    b.title = b.textContent;
     b.onclick = () => select(r.id);
     $("#list").append(b);
   }
@@ -377,7 +418,14 @@ function select(next, preserve = false) {
     else pending.push(e);
     if (!scheduled) {
       scheduled = true;
-      requestAnimationFrame(flush);
+      // Rewrapping a growing long line on every frame can dominate replay.
+      // Coalesce bursts after the first visible chunk. No trailing debounce.
+      const delay =
+        last && e.role === "delta" && last.lastChild.length >= 512
+          ? 80 - (performance.now() - lastScroll)
+          : 0;
+      if (delay > 0) setTimeout(() => requestAnimationFrame(flush), delay);
+      else requestAnimationFrame(flush);
     }
   }
   function flush() {
@@ -385,7 +433,10 @@ function select(next, preserve = false) {
     // During a backlog, skip layout for intermediate offscreen blocks.
     // Only scroll to the final tail, or after a short progress interval.
     const deadline = performance.now() + 3;
-    let block = batch.lastElementChild || log.lastElementChild;
+    // A backlog must not mutate a visible, partially filled history group.
+    let block =
+      batch.lastElementChild ||
+      (pending.length - head < 24 ? log.lastElementChild : null);
     let count = 0;
     do {
       const e = pending[head++];
@@ -411,7 +462,11 @@ function select(next, preserve = false) {
     );
     const queued = head < pending.length;
     // Keep the incomplete batch detached, including when frames are delayed.
-    if (queued && performance.now() - lastScroll < 160) {
+    if (
+      queued &&
+      batch.childElementCount < 24 &&
+      performance.now() - lastScroll < 640
+    ) {
       requestAnimationFrame(flush);
       return;
     }
@@ -581,8 +636,31 @@ $("#fork").onclick = async () => {
   }
 };
 for (const p of Object.keys(names)) $("#" + p).onclick = () => switchTo(p);
-$("#menu").onclick = () => nav.classList.add("open");
-$("#close").onclick = () => nav.classList.remove("open");
+const compact = matchMedia("(max-width: 850px)");
+function reflectMenu() {
+  const expanded =
+    compact.matches && nav.classList.contains("open") && !$("main").hidden;
+  $("#menu").setAttribute("aria-expanded", String(expanded));
+  $("#room").inert = expanded;
+}
+new MutationObserver(reflectMenu).observe(nav, {
+  attributes: true,
+  attributeFilter: ["class"],
+});
+compact.addEventListener("change", () => nav.classList.remove("open"));
+$("#menu").onclick = () => {
+  nav.classList.add("open");
+  $("#close").focus();
+};
+$("#close").onclick = () => {
+  nav.classList.remove("open");
+  reflectMenu();
+  $("#menu").focus();
+};
+nav.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape" && nav.classList.contains("open"))
+    $("#close").click();
+});
 $("#create").onclick = async () => {
   // Begin a new draft synchronously. A late POST must never reset it or
   // navigate away from a conversation the operator has since selected.
