@@ -1,6 +1,8 @@
-# Relay 3.4.1
+# Relay 3.5
 
-Relay is a Rust server with an embedded mobile web app. On your phone, switch between Codex and Claude Code, create sessions, browse old chats, send prompts and files, and download results. The host only listens on 127.0.0.1:8787. Remote access uses Tailscale Serve, HTTPS and WebAuthn. No phone SDK or app store is required.
+Relay is a Rust server with an embedded mobile web app. On your phone, switch between Codex and Claude Code, create sessions, browse old chats, send prompts and files, and download results. Relay binds only to IPv4 loopback. Phone mode uses a temporary local port and private Tailscale Serve with HTTPS and WebAuthn. No phone SDK or app store is required.
+
+**Start here for a personal phone.** [Prepare the worker](#1-prepare-the-worker-and-server), then follow [private phone setup](#private-phone-setup). No router port forwarding, public DNS or inbound firewall exception is needed.
 
 **Use a new, private data directory.** The first Relay version used plaintext. This version uses an encrypted vault, a passkey or security key, and one disposable Linux container per turn. It can import the old data. Keep a backup and test recovery before using real projects. See [security boundaries](SECURITY.md) and [test results](VERIFICATION.md).
 
@@ -60,6 +62,49 @@ Each worker gets loopback only. The Rust gateway adds credentials to streaming H
 
 ## 2. Choose an access mode
 
+### Private phone setup
+
+This native option is for one person with a dedicated Tailscale computer. It uses the host Docker engine. For the stronger Linux guest boundary, use the [VM guide](vm/README.md) and the manual setup below. The native command does not launch the VM.
+
+**One time**
+
+1. Install Tailscale on the computer and phone. Sign in to the same personal account on both. Use untagged devices. Turn on MFA, device approval, MagicDNS and HTTPS certificates. Use a nonsensitive machine name, since certificate transparency can reveal it.
+2. In the tailnet policy, allow only the intended phone to reach this computer on TCP 443. Check all grants and ACLs, including default allow-all rules. Another device signed in as you has the same login. Relay cannot verify your policy. Keep Funnel off, leave router ports closed and do not publish Relay through another proxy.
+3. Run from a trusted, private folder with the official `tailscale` executable on PATH. Keep the same private RELAY_DATA folder across launches and upgrades. Keep provider credentials in your local secret manager. Use a separate vault for localhost experiments.
+4. Optional readiness check — run `./target/release/relay phone-check` or `.\target\release\relay.exe phone-check`. This checks local Tailscale identity, advertised HTTPS name and absence of existing Serve settings. It does not open a listener or vault, test permissions, or change network settings.
+
+**Each time**
+
+Connect Tailscale, then run one of these commands from the Relay folder. The explicit `--passkey` choice allows a phone passkey, including synced passkeys. For the stricter hardware policy, configure the attestation settings below and run `phone` without the flag.
+
+Linux
+
+```sh
+RELAY_DATA="$HOME/.local/share/relay-vault" ./target/release/relay phone --passkey
+```
+
+Windows PowerShell
+
+```powershell
+$env:RELAY_DATA = Join-Path $env:LOCALAPPDATA 'RelayVault'
+.\target\release\relay.exe phone --passkey
+```
+
+Unlock the vault locally. Open only the exact HTTPS address printed on your computer. Stop if the browser reports a certificate error. On first use, enter the one-time code from that terminal within five minutes, register and sign in. Save the address to your phone home screen. Subsequent launches use the same URL while the machine name stays unchanged. You do not need to set RELAY_ORIGIN or run a separate Serve command.
+
+Press Ctrl+C in Relay after active turns finish. This stops its foreground Serve process. After a crash or forced shutdown check `tailscale serve status` and stop any leftover Relay route before restarting. Never reset unrelated routes. If you used the previous background setup, first verify the 443 mapping belongs exclusively to Relay and remove only that mapping using the Tailscale CLI. Phone mode refuses to replace any existing routes.
+
+**Know what the checks cover.** Relay verifies a single private HTTPS route and checks its configuration every five seconds. This is a local configuration check. A signed-in physical phone and real tailnet were unavailable in the test environment. See [security boundaries](SECURITY.md#private-phone-mode) before relying on this setup.
+
+**First-use check with disposable data**
+
+- On your phone, use mobile data with Tailscale connected. Open the printed HTTPS address and sign in. Use a harmless test prompt.
+- Disconnect Tailscale on the phone, then try a fresh private browser window. The address should be unreachable. An already loaded page can still display old text.
+- On a second device outside the allowed grant, the site should also be unreachable. A sign-in page means that device can reach the server. Stop Relay and review all grants before continuing.
+- Reconnect the phone, stop Relay with Ctrl+C, then check `tailscale serve status` on the computer. The temporary route should be gone. If any of these checks fail, keep Relay stopped until the setup matches your intent.
+
+### Local browser test
+
 For a quick local check, use a disposable vault and passkey mode. Open **http://localhost:8787** in the same machine's browser. The exact hostname matters for WebAuthn. Local development uses an HTTP cookie that can also be sent to other localhost ports. Use the remote setup for daily access.
 
 Linux:
@@ -76,10 +121,10 @@ $env:RELAY_AUTH = 'passkey'
 .\target\release\relay.exe
 ```
 
-For phone access:
+### Manual HTTPS for the VM or an operator-managed proxy
 
 1. Install Tailscale on both devices. Require MFA and device approval. Allow only the intended phone to reach TCP 443 on this computer. Check for other grants, including an existing allow-all policy. A separate tailnet helps keep the scope small.
-2. Enable tailnet HTTPS. Run `tailscale serve --bg http://127.0.0.1:8787` and check `tailscale serve status`. Keep the hostname dedicated to Relay. Avoid Funnel, port forwarding, shared reverse proxies and public internet exposure. Certificate transparency can reveal the machine hostname.
+2. Enable tailnet HTTPS. Run `tailscale serve --https=443 http://127.0.0.1:8787` in a separate terminal and check `tailscale serve status`. Stop this foreground command when Relay stops. Manual mode relies on your own route and access checks. Keep the hostname dedicated to Relay. Avoid Funnel, port forwarding, shared reverse proxies and public internet exposure. Certificate transparency can reveal the machine hostname.
 3. Set RELAY_ORIGIN to that exact HTTPS origin without any trailing slash, path or port. Use a new vault if you previously tested on localhost. Each registration is tied to its origin and authentication policy.
 4. Choose the authentication policy below. Start the server. Capture the one-time code directly from its private terminal. Open the HTTPS address on the phone, register within five minutes, then tap **Sign in** and verify again. A password manager, security key PIN, fingerprint or device unlock may appear depending on policy and device.
 5. Confirm a second unpaired browser sees no sessions. Confirm a device excluded by your tailnet policy cannot reach the host. Bookmark the address or add it to your home screen.

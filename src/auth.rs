@@ -23,14 +23,20 @@ fn invalid() -> io::Error {
     )
 }
 impl Device {
-    pub fn load(root: &std::path::Path, origin: &str) -> io::Result<Self> {
+    pub fn load(root: &std::path::Path, origin: &str, passkey: bool) -> io::Result<Self> {
         let url = Url::parse(origin).map_err(|_| invalid())?;
         let wa = WebauthnBuilder::new(url.domain().ok_or_else(invalid)?, &url)
             .map_err(|_| invalid())?
             .rp_name("Relay")
             .build()
             .map_err(|_| invalid())?;
-        let (ca, policy) = match env::var("RELAY_AUTH").as_deref() {
+        let configured = env::var("RELAY_AUTH");
+        let mode = if passkey {
+            Ok("passkey")
+        } else {
+            configured.as_deref()
+        };
+        let (ca, policy) = match mode {
             Ok("passkey") => (None, format!("{origin}:passkey")),
             Ok("hardware") | Err(_) => {
                 let pem=std::fs::read(env::var_os("RELAY_ATTESTATION_CA").ok_or_else(||io::Error::other("Set RELAY_ATTESTATION_CA and RELAY_AAGUID for hardware mode, or explicitly select RELAY_AUTH=passkey"))?)?;

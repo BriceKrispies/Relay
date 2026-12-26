@@ -84,7 +84,9 @@ async function gate() {
     $("#code").required = mode.enroll;
     const device = mode.hardware ? "hardware security key" : "passkey";
     $("#instructions").textContent = mode.enroll
-      ? "Enter the one-time code from Relay. Then register your " + device + "."
+      ? "Check that this address matches your Relay terminal. Enter its one-time code to register your " +
+        device +
+        "."
       : "Verify your identity with the registered " + device + ".";
     $("#unlock").textContent = mode.enroll ? "Register " + device : "Sign in";
     $("#unlock").disabled = false;
@@ -693,7 +695,13 @@ $("#file").onchange = () => {
       $("#file").value = "";
       b.remove();
     };
-    $("#files").append(b);
+    $("#files").append(
+      b,
+      node(
+        "small",
+        "The agent can read these files and send contents to the provider. Check for secrets and unwanted instructions.",
+      ),
+    );
   }
 };
 form.onsubmit = async (ev) => {

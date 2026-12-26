@@ -10,6 +10,7 @@ import threading
 import uuid
 from pathlib import Path
 
+import psutil
 from playwright.sync_api import expect, sync_playwright
 
 binary = os.environ.get("TEST_BINARY", "target/release/relay")
@@ -29,7 +30,28 @@ async def pipe(reader, writer):
 
 
 async def proxy(reader, writer):
-    backend_r, backend_w = await asyncio.open_connection("127.0.0.1", 8787)
+    # The managed test uses a real temporary loopback socket and a simulated
+    # Serve hop. Each new TLS connection forwards one browser request.
+    route = root / "route"
+    managed = route.exists()
+    port = int(route.read_text().rsplit(":", 1)[1]) if managed else 8787
+    if managed:
+        try:
+            headers = await reader.readuntil(b"\r\n\r\n")
+        except asyncio.IncompleteReadError:
+            writer.close()
+            return
+    backend_r, backend_w = await asyncio.open_connection("127.0.0.1", port)
+    if managed:
+        lines = [
+            line
+            for line in headers.split(b"\r\n")
+            if line and not line.lower().startswith(b"connection:")
+        ]
+        backend_w.write(
+            b"\r\n".join(lines)
+            + b"\r\nX-Forwarded-Proto: https\r\nTailscale-User-Login: owner@example.test\r\nConnection: close\r\n\r\n"
+        )
     await asyncio.gather(pipe(reader, backend_w), pipe(backend_r, writer))
 
 
@@ -47,8 +69,36 @@ def launch(mode):
         "RELAY_ATTESTATION_CA": str(root / "ca.pem"),
         "RELAY_AAGUID": str(uuid.uuid4()),
     }
+    args = [binary, "--password-stdin"]
+    if mode == "phone":
+        cli = root / "tailscale"
+        shutil.copyfile(Path(__file__).with_name("phone_fixture.py"), cli)
+        cli.chmod(0o700)
+        (root / "host").write_text(domain)
+        env = {
+            "PATH": str(root) + os.pathsep + os.environ["PATH"],
+            "HOME": str(root),
+            "RELAY_DATA": str(root / mode),
+            "CODEX_API_KEY": "test-only",
+            "ANTHROPIC_API_KEY": "test-only",
+        }
+        subprocess.run([binary, "phone-check"], env=env, timeout=15, check=True)
+        assert not (root / mode).exists() and not (root / "route").exists()
+        (root / "changed").touch()
+        assert (
+            subprocess.run(
+                [binary, "phone-check"],
+                env=env,
+                timeout=15,
+                capture_output=True,
+                check=False,
+            ).returncode
+            != 0
+        )
+        (root / "changed").unlink()
+        args.extend(["phone", "--passkey"])
     p = subprocess.Popen(
-        [binary, "--password-stdin"],
+        args,
         env=env,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
@@ -149,7 +199,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             f"--host-resolver-rules=MAP {domain} 127.0.0.1:{port}, EXCLUDE localhost",
         ],
     )
-    for mode in ("passkey", "hardware"):
+    for mode in ("passkey", "hardware", "phone"):
         page = browser.new_page(viewport={"width": 390, "height": 844})
         page.set_default_timeout(12000)
         key = page.context.new_cdp_session(page)
@@ -170,6 +220,14 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         )
         p, code = launch(mode)
         try:
+            if mode == "phone":
+                port = int((root / "route").read_text().rsplit(":", 1)[1])
+                listeners = [
+                    x.laddr
+                    for x in psutil.Process(p.pid).net_connections(kind="tcp")
+                    if x.status == psutil.CONN_LISTEN
+                ]
+                assert listeners == [("127.0.0.1", port)]
             response = page.goto(origin)
             assert response.headers["strict-transport-security"] == "max-age=31536000"
             assert page.evaluate("window.isSecureContext")
@@ -205,6 +263,12 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 )
                 print(
                     "HTTPS, certificate validation, HSTS, passkey login and secure cookie passed"
+                )
+            if mode == "phone":
+                (root / "changed").touch()
+                assert p.wait(timeout=15) != 0
+                print(
+                    "Phone preflight, loopback, enrollment and stop on route change passed"
                 )
         finally:
             page.close()

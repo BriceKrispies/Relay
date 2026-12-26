@@ -36,3 +36,17 @@ The test-provider Cargo feature replaces external inference with a local fixture
 ## Scope of verification
 
 See [VERIFICATION.md](VERIFICATION.md). Functional tests cannot establish resistance to all attacks. There is no claim of end-to-end secrecy from the host, the agent provider, the browser or a compromised operating system. Obtain a security review before exposing sensitive repositories, secrets or regulated information.
+
+## Private phone mode
+
+The native `phone` command trusts the host OS and official Tailscale client. It reads local status to determine the signed-in user's login and the device HTTPS origin. The CLI runs with a restricted environment and receives no provider keys or vault password. Use a trusted executable search path and working directory. The server reserves a random IPv4 loopback port before starting foreground Serve. Only a single HTTPS 443 handler for the expected hostname, root path and exact local target is accepted. A pre-existing configuration, an unexpected route or an unrecognized CLI response stops setup. Relay does not change grants, enable Funnel or clear existing settings.
+
+During use Relay polls the Serve configuration every five seconds with a five-second command timeout. A read failure, configuration change or exit of the foreground CLI stops the server. Polling is not instantaneous. A forced process kill can leave a separate CLI process running. Check the local Serve status after an abnormal exit. No host firewall, router, other proxy, device approval or tailnet policy is inspected. Restrict access to your phone in Tailscale. Use an approved device list and revoke lost devices immediately.
+
+All modes reject requests marked by Tailscale as Funnel traffic. In managed mode the HTTPS forwarding marker and a single Tailscale login matching the computer's owner are required in addition to the normal host, origin and WebAuthn checks. This relies on Serve replacing identity headers. These headers are not credentials and local programs can supply them. Other devices with your account share the same identity. Do not use this to replace WebAuthn, a phone lock or restrictive grants. Local HTTP mode declines common forwarded request markers. No header check can rule out an independent proxy that omits them. Manual HTTPS and VM mode do not run the managed checks.
+
+## Untrusted content
+
+A private route limits who can connect. An authorized user can still import or attach text that steers a model. Use a new session for unfamiliar input, share the minimum needed, and remove credentials first. The agent can read its workspace and send data to the selected provider. A resumed session can carry prior context. Treat generated downloads, commands and links as untrusted. Review changes before applying them to a real project. Never automatically execute results or give the worker host mounts, Docker access or production credentials.
+
+Relay labels imported text, uploaded names and contents as untrusted in the model request. Those labels are advisory. The main controls are a separate workspace, local-only import, disposable workers, no host mounts, restricted networking and a credential-injecting provider gateway. These controls cannot ensure model compliance, prevent disclosure to the chosen provider or eliminate the risk of compromised host software. Use separate low-budget provider keys and prefer the dedicated Linux VM for sensitive projects.

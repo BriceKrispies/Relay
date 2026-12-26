@@ -26,10 +26,12 @@ mod agent;
 mod auth;
 mod gateway;
 mod history;
+mod phone;
 mod vault;
 mod worker;
 type App = Arc<Server>;
 struct Server {
+    phone_login: Option<String>,
     root: PathBuf,
     origin: String,
     auth: Mutex<Auth>,
@@ -61,7 +63,8 @@ fn authorized(s: &Server, h: &HeaderMap) -> bool {
 async fn guard(State(s): State<App>, r: Request, next: Next) -> Response {
     let h = r.headers();
     let path = r.uri().path();
-    if header(h, "host") != s.origin.split_once("://").unwrap().1
+    if !phone::permits(h, s.phone_login.as_deref(), s.origin.starts_with("https:"))
+        || header(h, "host") != s.origin.split_once("://").unwrap().1
         || (r.method() == "POST" && header(h, "origin") != s.origin)
         || !matches!(header(h, "sec-fetch-site"), "" | "same-origin" | "none")
     {
@@ -362,7 +365,38 @@ async fn download(
 }
 #[tokio::main]
 async fn main() -> io::Result<()> {
-    let origin = env::var("RELAY_ORIGIN").unwrap_or("http://localhost:8787".into());
+    let args: Vec<_> = env::args()
+        .skip(1)
+        .filter(|v| v != "--password-stdin")
+        .collect();
+    let passkey = args == ["phone", "--passkey"];
+    let managed = passkey || args == ["phone"];
+    if args == ["phone-check"] {
+        let a = phone::check().await?;
+        println!(
+            "Tailscale ready for {}. No existing Serve routes. No listener started.",
+            a.origin
+        );
+        println!("Check your tailnet policy separately. Allow only your phone on TCP 443.");
+        return Ok(());
+    }
+    if args.first().is_some_and(|a| a == "phone") && !managed {
+        return Err(io::Error::other("Usage: relay phone [--passkey]"));
+    }
+    if passkey && env::var_os("RELAY_AUTH").is_some_and(|v| v != "passkey") {
+        return Err(io::Error::other(
+            "Explicit RELAY_AUTH conflicts with --passkey.",
+        ));
+    }
+    let account = if managed {
+        Some(phone::check().await?)
+    } else {
+        None
+    };
+    let origin = account
+        .as_ref()
+        .map(|a| a.origin.clone())
+        .unwrap_or_else(|| env::var("RELAY_ORIGIN").unwrap_or("http://localhost:8787".into()));
     let tls = origin.starts_with("https://");
     if !(origin == "http://localhost:8787"
         || tls
@@ -401,15 +435,24 @@ async fn main() -> io::Result<()> {
     lock.try_lock()
         .map_err(|_| io::Error::other("Vault is already in use"))?;
     vault::unlock(&root)?;
-    let args: Vec<_> = env::args()
-        .skip(1)
-        .filter(|v| v != "--password-stdin")
-        .collect();
-    if !args.is_empty() {
+    if !managed && !args.is_empty() {
         return history::command(&root, &args).await;
     }
-    let device = auth::Device::load(&root, &origin)?;
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:8787").await?;
+    let device = auth::Device::load(&root, &origin, passkey)?;
+    let listener = tokio::net::TcpListener::bind((
+        std::net::Ipv4Addr::LOCALHOST,
+        if managed { 0 } else { 8787 },
+    ))
+    .await?;
+    let route = if let Some(a) = &account {
+        let route = phone::Route::start(a, listener.local_addr()?.port()).await?;
+        eprintln!(
+            "Private Tailscale Serve verified. Use the same personal account on your phone. Press Ctrl+C to stop."
+        );
+        Some(route)
+    } else {
+        None
+    };
     let pair = if device.enrolled() {
         String::new()
     } else {
@@ -422,6 +465,7 @@ async fn main() -> io::Result<()> {
         println!("Enroll within 5 minutes: {pair}")
     }
     let s = Arc::new(Server {
+        phone_login: account.map(|a| a.login),
         origin,
         root,
         device: Mutex::new(device),
@@ -477,7 +521,15 @@ async fn main() -> io::Result<()> {
         .layer(DefaultBodyLimit::max(LIMIT))
         .layer(middleware::from_fn_with_state(s.clone(), guard))
         .with_state(s);
-    axum::serve(listener, app).await
+    let server = axum::serve(listener, app);
+    if let Some(route) = route {
+        tokio::select! {
+            result=route.supervise()=>result,
+            result=server=>result,
+        }
+    } else {
+        server.await
+    }
 }
 
 #[cfg(test)]

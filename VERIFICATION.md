@@ -408,3 +408,22 @@ The released 3.3 and redesigned 3.4 production executables each passed registrat
 The 3.3 recovery suite passed with both actual CLI programs, test-provider responses, transfers, resume, replay, vault checks, transcript import and continuation, and legacy migration. Claude recovered from an intentional partial stream interruption with a retry in the same session. Restart, passkey persistence and logout passed.
 
 The same recovery suite passed on 3.4. Its HTTPS suite passed certificate validation, HSTS, passkey login and secure-cookie checks. Strict mode remained unenrolled with the virtual key. This does not establish successful hardware attestation.
+
+## Relay 3.5 private phone setup
+
+These checks cover the native CLI and supported configuration. No Tailscale account, live tailnet, physical phone, router or external interface was used. The Windows x64 executable was cross-compiled. The QEMU suite above covers the separate manual setup on 3.3.
+
+- All 15 Rust tests passed, including the personal account and HTTPS prerequisites, the single private foreground route and the proxy header policy. Clippy passed with warnings denied.
+- The Linux HTTPS test used a disposable vault, a local test CA, a validating Chromium profile and a virtual authenticator. The production binary verified the simulated CLI configuration, bound only to a temporary IPv4 loopback port and accepted enrollment and sign-in over the local test TLS proxy. The test verified the secure cookie, HSTS and authenticated session listing.
+- The offline fixture checked that the CLI received neither provider key. The readiness check left the data directory and route absent. An existing simulated Funnel configuration stopped preflight. Changing the simulated configuration during operation stopped the server. The expected process error in this part of the test indicates successful shutdown.
+- The 3.5 native production server workload created 120 sessions, rejected all eight invalid requests and completed 80 list reads with a 25 ms p95. The associated synthetic replay reached a 33 ms p95 and 67 ms maximum frame gap. Message order, scroll-back, four layouts, malformed input and reconnect passed. The UI fixtures passed light and dark layouts and theme persistence.
+- In the separate Docker integration run, both actual CLIs passed uploads, byte-checked downloads, resume, replay, transcript import, deduplication and continuation using simulated provider responses. Claude recovered in the same session after a partial stream interruption. Restart and logout passed. These checks do not measure model resistance to prompt injection.
+- The checks use the published Tailscale CLI contract, including [foreground Serve](https://tailscale.com/kb/1242/tailscale-serve) and the [Serve configuration types](https://github.com/tailscale/tailscale/blob/v1.82.5/ipn/serve.go). The local proxy and CLI fixture simulate the integration. They cannot validate actual Serve behavior, client-version compatibility, phone access grants or certificate provisioning. The command rejects unknown route shapes. A real-device acceptance check is still required before sensitive use.
+
+To reproduce the phone checks on Linux, install the dependencies above and run the following from the repository root. The script generates its own local test configuration. Do not supply live provider keys.
+
+```sh
+cargo test --locked --release
+cargo build --locked --release
+python tests/https.py
+```
