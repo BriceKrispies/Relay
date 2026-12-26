@@ -147,7 +147,9 @@ log.onscroll = () => {
 new ResizeObserver(bottom).observe(log);
 function show(e, block) {
   if (e.role === "delta" && last) {
-    last.append(document.createTextNode(e.text));
+    if (last.lastChild.nodeType === Node.TEXT_NODE)
+      last.lastChild.appendData(e.text);
+    else last.append(document.createTextNode(e.text));
   } else {
     last = null;
     if (e.role === "activity")
@@ -204,7 +206,9 @@ function select(next, preserve = false) {
   if (!id) return;
   const source = (stream = new EventSource("/sessions/" + id));
   // One layout read per frame. Keep state notifications ordered with text.
-  let pending = [],
+  const batch = document.createDocumentFragment();
+  let lastScroll = performance.now(),
+    pending = [],
     head = 0,
     scheduled = false;
   function enqueue(e) {
@@ -220,14 +224,10 @@ function select(next, preserve = false) {
   }
   function flush() {
     if (source !== stream) return;
-    const deadline = performance.now() + 4;
-    // Group older messages under one skipped layout subtree per batch.
-    let block = log.lastElementChild;
-    if (
-      !block?.classList.contains("history-block") ||
-      block.childElementCount >= 24
-    )
-      block = node("div", "", "history-block");
+    // During a backlog, skip layout for intermediate offscreen blocks.
+    // Only scroll to the final tail, or after a short progress interval.
+    const deadline = performance.now() + 3;
+    let block = batch.lastElementChild || log.lastElementChild;
     let count = 0;
     do {
       const e = pending[head++];
@@ -236,19 +236,34 @@ function select(next, preserve = false) {
           status(e.running);
           refresh().catch(notice);
         }
-      } else show(e, block);
+      } else {
+        if (
+          !block?.classList.contains("history-block") ||
+          block.childElementCount >= 24
+        )
+          block = node("div", "", "history-block");
+        show(e, block);
+        if (block.childElementCount && !block.parentNode) batch.append(block);
+      }
     } while (
       head < pending.length &&
-      ++count < 24 &&
+      ++count < 96 &&
       performance.now() < deadline
     );
-    if (block.childElementCount && !block.isConnected) {
+    const queued = head < pending.length;
+    // Keep the incomplete batch detached, including when frames are delayed.
+    if (queued && performance.now() - lastScroll < 160) {
+      requestAnimationFrame(flush);
+      return;
+    }
+    if (batch.childElementCount) {
       if (log.firstElementChild?.classList.contains("empty"))
         log.firstElementChild.remove();
-      log.append(block);
+      log.append(batch);
     }
     bottom();
-    if (follow && head === pending.length)
+    lastScroll = performance.now();
+    if (follow && !queued && pending.length > 1)
       requestAnimationFrame(() => {
         if (source === stream) bottom();
       });

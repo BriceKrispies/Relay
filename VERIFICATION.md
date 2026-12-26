@@ -17,7 +17,7 @@ These are integration and functional checks in a Linux cloud environment. Neithe
 | Imported sessions | Imported actual JSONL from both test CLIs. Used additional fixtures to check deduplication, extending existing archives and starting a new isolated conversation with imported context. Verified migration of a legacy Relay attachment. |
 | Storage | Tested correct and incorrect passphrases and inspected persisted files for known plaintext prompt, output and attachment samples. Tested encryption round trip in Rust. |
 | Credential isolation | The test CLI wrappers checked loopback-only interfaces, UID, absence of server canaries and fixture keys, and Claude's dummy credential. The provider fixture asserted the selected path, POST method and synthetic authorization headers. The Rust tests check container launch and cleanup, both credential removals, resource limits and the tmpfs mount list. Each provider uses a distinct synthetic key and a separate server environment marker. |
-| VM (prior Relay 3.1 run) | QEMU software emulation, Linux guest, private Docker daemon and unwrapped worker image. A mobile Chromium profile enrolled and signed in, ran both real CLIs and signed in again after a full guest replacement. The second boot checked two session records and opened both providers to verify the saved prompts and replies. The test-only guest forwarded fixture traffic to the local test service. The default production build separately served /mode through QEMU host forwarding. |
+| VM (Relay 3.2 rerun) | QEMU software emulation, Linux guest, private Docker daemon and unwrapped worker image. A mobile Chromium profile enrolled and signed in, ran both real CLIs and signed in again after a full guest replacement. The second boot checked two session records and opened both providers to verify the saved prompts and replies. The test-only guest forwarded fixture traffic to the local test service. The default production build separately served /mode through QEMU host forwarding. |
 | Windows | Optimized x86_64-pc-windows-gnu executables cross-compiled using MinGW with the vendored OpenSSL libraries. No native Windows runtime test. |
 
 The model fixture intentionally has no Codex model catalog, so a fallback metadata warning can appear. Network-dependent telemetry and update checks may fail inside the offline test. Browser 401 responses are expected before verification and after restart or logout. Terminating Relay during the restart test interrupts its open event stream.
@@ -92,7 +92,7 @@ A long filename originally put the landscape Send button eight pixels below the 
 
 ### Repeated runs
 
-The first two full runs exercised the attachment fix during UI tuning. The last two ran on the final fixture build. The fourth run also interrupts the local Claude fixture mid-message and retries manually in the same conversation. Each run uses a new test vault. The production HTTPS test uses the default Linux binary. VM and physical hardware results have not been refreshed for this release.
+The first two full runs exercised the attachment fix during UI tuning. The last two ran on the final fixture build. The fourth run also interrupts the local Claude fixture mid-message and retries manually in the same conversation. Each run uses a new test vault. The production HTTPS test uses the default Linux binary. The VM rerun is recorded below. Physical hardware testing remains outstanding.
 
 - Run 1 passed for both providers.
 - Run 2 passed for both providers.
@@ -155,4 +155,160 @@ WebAuthn registration, verification and origin checks passed
 Local server {'created': 120, 'rejected': 8, 'reads': 80, 'elapsed_ms': 394, 'p95_ms': 36}
 Replay {'messages': 1801, 'characters': 12000, 'frames': 95, 'p95_ms': 33, 'worst_ms': 33, 'longTasks': []}
 Four layouts, malformed event recovery and reconnect passed
+```
+
+
+## Relay 3.2 virtual machine rerun
+
+The 3.2 Linux ZIP passed the published SHA-256 check. The guest tests ran against a fresh unpack of that ZIP. The full test paired the 3.2 fixture build with the unwrapped worker archive and synthetic inference endpoints. The separate shutdown test used the packaged production executable. This set of guest tests covers the released 3.2 UI. The 3.2.1 UI changes below were tested in host Chromium.
+
+### Launcher
+
+```text
+.
+----------------------------------------------------------------------
+Ran 1 test in 0.006s
+
+OK
+```
+
+### Fresh boot and persistence
+
+```text
+5735 blocks
+guest RELAY_DISKS_VERIFIED
+guest RELAY_DOCKER_READY
+guest Open http://localhost:8787
+Guest WebAuthn login passed
+guest Loaded image: relay-worker:1
+guest v22.24.0
+guest RELAY_IMAGE_READY
+Guest codex turn passed
+Guest claude turn passed
+guest RELAY_SHUTDOWN
+guest [  278.531101] reboot: Power down
+Verified clean guest shutdown
+guest RELAY_DISKS_VERIFIED
+guest RELAY_DOCKER_READY
+guest Open http://localhost:8787
+Guest WebAuthn login passed
+Fresh guest restored both encrypted conversations
+guest RELAY_IMAGE_LOAD_CANCELLED
+guest RELAY_SHUTDOWN
+guest [   50.001200] reboot: Power down
+Verified clean guest shutdown
+```
+
+### Production early shutdown
+
+```text
+5734 blocks
+RELAY_DISKS_VERIFIED
+RELAY_DOCKER_READY
+RELAY_INPUT
+QEMU loopback listener verified
+Production guest served /mode
+RELAY_IMAGE_LOAD_CANCELLED
+RELAY_SHUTDOWN
+Vault header verified on persistent disk after cancellation
+```
+
+## Relay 3.2.1 replay profiling
+
+The 217 ms gap from the earlier work lacked a trace. A similar 250 ms gap occurred in the 3.2 comparison under CPU slowdown. A long frame includes time waiting for CPU or rendering. It cannot establish which function caused the original gap. Some long frames also occurred when the browser reported little script work. This is consistent with competing host work, although host contention was variable across runs.
+
+The UI now batches message groups in a detached document fragment, yields after a 3 ms work budget or 96 records, and avoids scrolling through each intermediate group. During backlog processing it aims to show progress at least every 160 ms. Normal live updates still render on the next available animation frame. Adjacent text chunks extend the existing text node. A work budget does not bound the browser's subsequent layout and paint time.
+
+Each pair replays the same generated messages and typing sequence against both source trees. The script alternates the order. A separate Chromium page is used for each run. The first comparison used fourfold Chromium CPU slowdown while QEMU was active. The second ran without emulated slowdown during the actual Rust build and VM workload. These are small samples on a shared host. The concurrent tasks were at different stages during the runs.
+
+| Workload | UI | Runs | Median replay | Median layout | Median peak key delay | Largest frame gap |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 4× slowdown | 3.2 | 4 | 6381.5 ms | 2210.5 ms | 85.0 ms | 250 ms |
+| 4× slowdown | 3.2.1 | 4 | 4185.0 ms | 886.5 ms | 41.5 ms | 167 ms |
+| Concurrent build | 3.2 | 6 | 2926.0 ms | 839.5 ms | 39.0 ms | 133 ms |
+| Concurrent build | 3.2.1 | 6 | 1442.5 ms | 173.0 ms | 29.0 ms | 83 ms |
+
+Key delay measures the largest event timestamp to keydown handler delay during synthetic typing in each run. It does not measure time to display a character on physical hardware. Layout is cumulative Chromium layout duration. All 20 measured replays checked the draft, message count and text length.
+
+<details>
+<summary>Per-run measurements in milliseconds and long task counts</summary>
+
+| Workload | UI | Run | Replay | Layout | Peak key delay | Frame p95 | Worst frame | Long tasks |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4× slowdown | 3.2 | 1 | 6920 | 2433 | 85 | 67 | 150 | 38 |
+| 4× slowdown | 3.2 | 2 | 5988 | 1990 | 82 | 50 | 150 | 15 |
+| 4× slowdown | 3.2 | 3 | 5210 | 1735 | 93 | 50 | 133 | 6 |
+| 4× slowdown | 3.2 | 4 | 6775 | 2431 | 85 | 83 | 250 | 43 |
+| 4× slowdown | 3.2.1 | 1 | 4692 | 1025 | 46 | 67 | 150 | 24 |
+| 4× slowdown | 3.2.1 | 2 | 3678 | 719 | 42 | 50 | 67 | 3 |
+| 4× slowdown | 3.2.1 | 3 | 3646 | 748 | 41 | 50 | 100 | 5 |
+| 4× slowdown | 3.2.1 | 4 | 4834 | 1040 | 41 | 67 | 167 | 18 |
+| Concurrent build | 3.2 | 1 | 3714 | 1101 | 47 | 50 | 133 | 3 |
+| Concurrent build | 3.2 | 2 | 1727 | 483 | 29 | 33 | 117 | 1 |
+| Concurrent build | 3.2 | 3 | 2553 | 799 | 22 | 33 | 67 | 2 |
+| Concurrent build | 3.2 | 4 | 3439 | 1065 | 50 | 67 | 100 | 9 |
+| Concurrent build | 3.2 | 5 | 3299 | 880 | 54 | 50 | 67 | 5 |
+| Concurrent build | 3.2 | 6 | 1789 | 516 | 31 | 33 | 33 | 0 |
+| Concurrent build | 3.2.1 | 1 | 2002 | 238 | 45 | 50 | 83 | 2 |
+| Concurrent build | 3.2.1 | 2 | 1081 | 76 | 30 | 33 | 50 | 0 |
+| Concurrent build | 3.2.1 | 3 | 1750 | 237 | 28 | 33 | 50 | 0 |
+| Concurrent build | 3.2.1 | 4 | 2197 | 341 | 41 | 33 | 67 | 1 |
+| Concurrent build | 3.2.1 | 5 | 1135 | 109 | 26 | 33 | 67 | 1 |
+| Concurrent build | 3.2.1 | 6 | 973 | 104 | 16 | 17 | 33 | 0 |
+
+</details>
+
+### Reproduce from the Git repository
+
+Use the Chromium and Python dependencies listed above. For a contention comparison, run the second command during a local build and VM test. The browser routes all page requests to local assets. The performance script has no dependency on a running Relay server.
+
+```sh
+git worktree add --detach ../relay-baseline v3.2
+python3 tests/replay_profile.py ../relay-baseline/web web --runs 6
+python3 tests/replay_profile.py ../relay-baseline/web web --slow 4 --runs 4
+```
+
+### Updated build verification
+
+```text
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+```
+
+```text
+WebAuthn registration, verification and origin checks passed
+Local server {'created': 120, 'rejected': 8, 'reads': 80, 'elapsed_ms': 594, 'p95_ms': 46}
+Replay {'messages': 1801, 'characters': 12000, 'frames': 53, 'p95_ms': 33, 'worst_ms': 117, 'longTasks': [55]}
+Four layouts, malformed event recovery and reconnect passed
+```
+
+```text
+WebAuthn registration, verification and origin checks passed
+Local server {'created': 120, 'rejected': 8, 'reads': 80, 'elapsed_ms': 348, 'p95_ms': 22}
+Replay {'messages': 1801, 'characters': 12000, 'frames': 51, 'p95_ms': 17, 'worst_ms': 17, 'longTasks': []}
+Four layouts, malformed event recovery and reconnect passed
+```
+
+```text
+WebAuthn registration, verification and origin checks passed
+Local server {'created': 120, 'rejected': 8, 'reads': 80, 'elapsed_ms': 407, 'p95_ms': 29}
+Replay {'messages': 1801, 'characters': 12000, 'frames': 41, 'p95_ms': 17, 'worst_ms': 17, 'longTasks': []}
+Four layouts, malformed event recovery and reconnect passed
+```
+
+```text
+HTTPS, certificate validation, HSTS, passkey login and secure cookie passed
+Strict mode remained unenrolled with the virtual key. The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client.
+```
+
+```text
+WebAuthn registration, verification and origin checks passed
+codex real CLI inside offline Docker, files, resume, replay passed
+claude real CLI inside offline Docker, files, resume, replay passed
+Vault persistence and wrong-passphrase rejection passed
+codex import of CLI-generated JSONL passed
+claude import of CLI-generated JSONL passed
+Legacy migration with attachment passed
+codex import, deduplication and isolated continuation passed
+claude import, deduplication and isolated continuation passed
+Restart, passkey persistence and logout passed
 ```

@@ -1,4 +1,4 @@
-# Relay 3.2
+# Relay 3.2.1
 
 Relay is a Rust server with an embedded mobile web app. On your phone, switch between Codex and Claude Code, create sessions, browse old chats, send prompts and files, and download results. The host only listens on 127.0.0.1:8787. Remote access uses Tailscale Serve, HTTPS and WebAuthn. No phone SDK or app store is required.
 
@@ -7,6 +7,10 @@ Relay is a Rust server with an embedded mobile web app. On your phone, switch be
 **Recommended deployment for sensitive work** — Build the worker below, then follow the [dedicated disposable VM guide](vm/README.md) on x86-64 Linux. Running the platform executable directly skips the VM boundary. The VM launcher uses the same origin and WebAuthn settings as the native server. Windows includes a native server for Docker Desktop. Only the Linux VM deployment has been exercised.
 
 Relay 3 keeps the encrypted Relay 2 vault format. Back up the closed vault first. Review previously imported data and saved workspaces for secrets before resuming. Rotate keys that previous workers could access.
+
+### Changes in 3.2.1
+
+The phone UI groups incoming history offscreen and skips intermediate scroll updates while it catches up. For measured replay times, frame gaps, input delays and the 3.2 VM rerun, see [verification results](VERIFICATION.md#relay-321-replay-profiling). The server configuration and vault format are unchanged.
 
 ## 1. Prepare the worker and server
 
