@@ -369,6 +369,10 @@ async fn main() -> io::Result<()> {
         .skip(1)
         .filter(|v| v != "--password-stdin")
         .collect();
+    if args == ["vm-serve"] {
+        return phone::vm_serve().await;
+    }
+    let guest = args == ["vm-guest"];
     let passkey = args == ["phone", "--passkey"];
     let managed = passkey || args == ["phone"];
     if args == ["phone-check"] {
@@ -409,6 +413,16 @@ async fn main() -> io::Result<()> {
             "RELAY_ORIGIN must be http://localhost:8787 or the HTTPS .ts.net origin without trailing slash",
         ));
     }
+    let guest_login = if guest {
+        Some(
+            env::var("RELAY_VM_LOGIN")
+                .ok()
+                .filter(|s| tls && !s.is_empty() && s.bytes().all(|b| b.is_ascii_graphic()))
+                .ok_or_else(|| io::Error::other("Managed guest requires HTTPS and an account"))?,
+        )
+    } else {
+        None
+    };
     let root = PathBuf::from(env::var_os("RELAY_DATA").unwrap_or_else(|| "relay-vault".into()));
     #[cfg(unix)]
     {
@@ -435,7 +449,7 @@ async fn main() -> io::Result<()> {
     lock.try_lock()
         .map_err(|_| io::Error::other("Vault is already in use"))?;
     vault::unlock(&root)?;
-    if !managed && !args.is_empty() {
+    if !managed && !guest && !args.is_empty() {
         return history::command(&root, &args).await;
     }
     let device = auth::Device::load(&root, &origin, passkey)?;
@@ -458,6 +472,9 @@ async fn main() -> io::Result<()> {
     } else {
         key()
     };
+    if guest {
+        println!("RELAY_PHONE_READY");
+    }
     println!("Open {origin}");
     if pair.is_empty() {
         println!("Unlock with registered key")
@@ -465,7 +482,7 @@ async fn main() -> io::Result<()> {
         println!("Enroll within 5 minutes: {pair}")
     }
     let s = Arc::new(Server {
-        phone_login: account.map(|a| a.login),
+        phone_login: account.map(|a| a.login).or(guest_login),
         origin,
         root,
         device: Mutex::new(device),

@@ -47,8 +47,10 @@ python3 tests/load.py
 # Install the VM prerequisites and set KERNEL_VERSION per vm/README.md first.
 python3 tests/launcher.py
 python3 tests/vm.py
+python3 tests/vm.py --phone
 unset TEST_BINARY
 python3 tests/early_shutdown.py
+python3 tests/vm.py --phone --stress
 ```
 
 For an offline worker build, substitute the staged commands in README.md for the first Docker build. The test image installs a fixture wrapper in front of each CLI. Never use that image for real work. The HTTPS test only configures a temporary test profile. It makes no change to system trust. The tests create temporary profiles, use the local port sequentially and stop the server at the end.
@@ -427,3 +429,15 @@ cargo test --locked --release
 cargo build --locked --release
 python tests/https.py
 ```
+
+## Relay 3.6 managed VM
+
+These tests used x86-64 Linux, QEMU software emulation, Chromium with mobile dimensions, virtual CTAP2 and a local TLS proxy with a temporary trusted CA. The CLI fixture simulated Tailscale status and foreground Serve. Model responses were local. None of these tests establishes that a particular Tailscale version, device policy, physical phone or attested key will work. Follow the [device checks](SECURITY.md#independent-architecture-review) before using sensitive data.
+
+- All 15 release Rust tests and five launcher checks passed. Rust formatting, Clippy with warnings denied and Python lint passed. Windows x64 cross-compiled for native deployment only.
+- Both the manual and managed VM runs enrolled, signed in, ran the real Codex and Claude Code CLIs in the guest, shut down, then signed in again on a fresh boot and checked both saved prompts and replies. In managed mode the real launcher, Rust helper and guest used one QEMU TCP listener on IPv4 loopback. The browser verified HTTPS and HSTS. The first stop used SIGINT. Changing simulated Serve settings on the second boot triggered the expected error exit and clean guest shutdown.
+- The production early shutdown test served /mode, cancelled worker loading and confirmed the vault header on the stopped disk. The native HTTPS rerun checked enrollment, secure cookies, route changes and refusal to enroll the virtual authenticator under the strict policy.
+- Native production load at concurrency four created 120 sessions, rejected eight invalid forms and completed 80 list reads with a 41 ms p95. The accompanying synthetic replay had a 50 ms p95 frame gap and 100 ms maximum. The standalone replay had a 33 ms maximum. Four layouts, malformed event recovery, reconnect and the light and dark conversation fixtures passed.
+- During concurrent VM work, four separate normal-speed Chromium profiles had a median p95 frame gap of 17 ms, a largest gap of 50 ms and a maximum measured key delay of 30 ms. Four runs at 4× CPU slowdown gave 100 ms, 283 ms and 154 ms respectively. These are synthetic measurements. Visible pauses remain possible under load.
+- The production managed VM test used the release build on both sides, without the model fixture. Over the local HTTPS proxy it created 120 empty sessions, rejected eight invalid forms and completed 80 reads at concurrency four in 24.872 seconds with a 1.842 s p95. List reads were slow under software emulation. This measurement includes TLS, the test proxy and guest startup contention. It does not predict hardware-accelerated VM latency. After a clean shutdown, the test copied the stopped vault disk into another directory, booted that copy, reauthenticated with the original virtual key and matched all 120 session records by ID and contents. The simulated route change again stopped the guest.
+- The separate Docker recovery run passed uploads, download checks, resume, replay, both CLI imports, legacy attachment migration, deduplication, isolated continuation, wrong-passphrase rejection, interrupted Claude stream recovery in the same session, restart and logout.

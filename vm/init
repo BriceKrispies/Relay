@@ -47,8 +47,15 @@ for i in $(seq 1 120); do if grep -q 'API listen' /run/docker.log; then break; f
 echo RELAY_DOCKER_READY
 (docker load --quiet </dev/vdc && docker run --pull=never --rm --network none --read-only --cap-drop ALL --security-opt=no-new-privileges --user=1000:1000 --tmpfs /tmp --tmpfs /job --workdir /opt/worker relay-worker:1 node --version && echo RELAY_IMAGE_READY || { if test -e /run/stopping; then echo RELAY_IMAGE_LOAD_CANCELLED; else echo RELAY_IMAGE_FAILED; fi; }) &
 stty -echo
+echo RELAY_PHONE_V1
 echo RELAY_INPUT
 read -r RELAY_ORIGIN
+if [ "$RELAY_ORIGIN" = PHONE ]; then
+ IFS= read -r RELAY_ORIGIN
+ IFS= read -r RELAY_VM_LOGIN
+ test -n "$RELAY_VM_LOGIN"
+ export RELAY_VM_LOGIN
+fi
 read -r RELAY_AUTH
 read -r RELAY_AAGUID
 read -r CACOUNT
@@ -60,7 +67,7 @@ export RELAY_ORIGIN RELAY_AUTH RELAY_AAGUID RELAY_ATTESTATION_CA=/run/key.pem
 export HOME=/run/relay RELAY_DATA=/state/data SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
 su -p relay -c 'exec nc -ll -p 8788 -e /bin/forward' &
 export CODEX_API_KEY ANTHROPIC_API_KEY
-printf '%s\n' "$pass" | su -p relay -c 'exec /system/bin/relay --password-stdin' &
+printf '%s\n' "$pass" | su -p relay -c 'exec /system/bin/relay ${RELAY_VM_LOGIN:+vm-guest} --password-stdin' &
 pid=$!
 unset pass CODEX_API_KEY ANTHROPIC_API_KEY
 while kill -0 "$pid" 2>/dev/null; do

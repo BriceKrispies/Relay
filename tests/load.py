@@ -7,6 +7,11 @@ def exercise(page, origin):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     assert origin == "http://localhost:8787"
+    server_workload(page)
+    replay(page, errors)
+
+
+def server_workload(page):
     result = page.evaluate("""async () => {
       const ids=[], times=[];
       async function pool(count,fn){
@@ -42,7 +47,6 @@ def exercise(page, origin):
       return {created:ids.length,rejected:bad.length,reads:times.length,elapsed_ms:Math.round(performance.now()-run),p95_ms:Math.round(times[75])};
     }""")
     print("Local server", result, flush=True)
-    replay(page, errors)
 
 
 def replay(page, errors):

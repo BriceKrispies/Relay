@@ -5,7 +5,8 @@ import os
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path("vm").resolve()))
 import run
@@ -53,6 +54,92 @@ class Launcher(unittest.TestCase):
                 "example-private-vault",
             ],
         )
+
+    def test_phone_channel(self):
+        account = {
+            "origin": "https://relay.test.ts.net",
+            "login": "owner@example.test",
+            "port": 37373,
+        }
+        with patch.object(run.subprocess, "Popen") as spawn:
+            proc = run.start("guest", account["port"])
+        args = spawn.call_args.args[0]
+        self.assertEqual(
+            args[args.index("-netdev") + 1],
+            "user,id=nic,hostfwd=tcp:127.0.0.1:37373-10.0.2.15:8788",
+        )
+        with self.assertRaises(ValueError):
+            run.start("guest", 0)
+        proc.stdin = io.BytesIO()
+        run.configure(
+            proc, {"RELAY_AUTH": "passkey"}, "temporary-test-passphrase", account
+        )
+        self.assertEqual(
+            proc.stdin.getvalue().decode().splitlines(),
+            [
+                "PHONE",
+                account["origin"],
+                account["login"],
+                "passkey",
+                "",
+                "0",
+                "",
+                "",
+                "temporary-test-passphrase",
+            ],
+        )
+        self.assertNotIn(account["login"], repr(spawn.call_args))
+
+    def test_helper_does_not_receive_provider_environment(self):
+        with (
+            patch.dict(
+                os.environ,
+                {"CODEX_API_KEY": "test-only", "ANTHROPIC_API_KEY": "test-only"},
+            ),
+            patch.object(Path, "is_file", return_value=True),
+            patch.object(run.subprocess, "Popen") as spawn,
+        ):
+            run.route_helper()
+        self.assertNotIn("test-only", repr(spawn.call_args))
+        self.assertEqual(spawn.call_args.args[0][-1], "vm-serve")
+        self.assertTrue(spawn.call_args.kwargs["start_new_session"])
+
+    def test_old_guest_receives_no_private_settings(self):
+        helper = Mock()
+        helper.poll.return_value = None
+        helper.stdin = io.BytesIO()
+        helper.stdout = io.BytesIO(
+            b'{"origin":"https://relay.test.ts.net","login":"owner@example.test","port":37373}\n'
+        )
+        guest = Mock()
+        guest.poll.return_value = None
+        guest.stdin = io.BytesIO()
+        guest.stdout = io.BytesIO(b"RELAY_INPUT\n")
+        with (
+            patch.dict(
+                os.environ, {"RELAY_AUTH": "passkey", "CODEX_API_KEY": "test-key"}
+            ),
+            patch.object(run, "route_helper", return_value=helper),
+            patch.object(run, "start", return_value=guest),
+            patch.object(run.sys, "stdin", io.StringIO("test-only-long-password\n")),
+            self.assertRaisesRegex(SystemExit, "Rebuild"),
+        ):
+            run.launch(
+                SimpleNamespace(
+                    phone=True, passkey=True, password_stdin=True, folder="guest"
+                )
+            )
+        self.assertNotIn(b"test-", guest.stdin.getvalue())
+        self.assertTrue(helper.stdin.closed)
+        guest.wait.assert_called_once()
+
+    def test_no_implicit_hardware_downgrade(self):
+        settings = SimpleNamespace(phone=True, passkey=True)
+        with (
+            patch.dict(os.environ, {"RELAY_AUTH": "hardware"}),
+            self.assertRaisesRegex(SystemExit, "RELAY_AUTH"),
+        ):
+            run.launch(settings)
 
 
 if __name__ == "__main__":

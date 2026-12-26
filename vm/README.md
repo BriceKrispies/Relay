@@ -39,7 +39,24 @@ The VM root, scratch space and Docker state are in RAM and discarded on shutdown
 
 To migrate a closed encrypted vault, run the builder against a **new** output directory with SEED_VAULT set to the absolute path of that vault's directory. Use the same passphrase, origin and enrollment policy. The builder copies the vault. Existing source files are untouched. For legacy or native CLI transcripts, first import offline into a local encrypted vault with the host executable. Keep VM and host writes separate. To extract a stopped guest vault, use a trusted Linux machine and an offline copy of vault.raw. For example, in an empty, private recovery directory run `debugfs -R 'rdump /data .' /absolute/path/to/vault.raw`, set owner-only permissions on the extracted data directory and verify the copy with the local Relay CLI before seeding a new VM.
 
-## Start and stop
+## Automatic phone access
+
+Use the matching Linux host executable in `target/release/relay`, the current launcher and a guest built from this release. Perform the [one-time Tailscale setup](../README.md#private-phone-setup) on the host and phone. Leave Tailscale outside the VM. Supply API credentials to the launcher through a local secret manager. Run from the extracted Relay folder.
+
+```sh
+python3 vm/run.py "$HOME/relay-vm" --phone --passkey
+```
+
+The passkey option requires user verification and allows synced credentials. For a dedicated hardware key, configure RELAY_ATTESTATION_CA and RELAY_AAGUID, leave RELAY_AUTH unset or set it to hardware, and use `--phone` alone. The launcher won't override an explicit hardware setting with a passkey. To read a passphrase from a trusted secret manager, use `--password-stdin` with a private pipe. Never put secrets in command arguments.
+
+1. Enter and confirm the vault passphrase locally. Leave the terminal private. No manual HTTPS hostname or Serve command is needed. Remove old Relay routes only after checking their ownership. Keep Funnel off.
+2. Wait for the private Serve confirmation. On the phone, open the printed HTTPS URL. Enroll using the five-minute code on first use, sign in and save the URL. Only the temporary local port changes across boots. Verify access from your intended phone using the [first-use checklist](../README.md#private-phone-setup).
+3. Wait for `RELAY_IMAGE_READY` before asking either agent to work. Image loading runs in parallel with login. Under software emulation this can take several minutes.
+4. When work finishes, press Ctrl+C once and wait for `RELAY_SHUTDOWN`. The launcher closes the private route before requesting guest shutdown. After a crash verify both `tailscale serve status` and that QEMU has stopped before reopening the vault. A changed or unreadable route stops the managed session. Active turns can be interrupted.
+
+**Upgrading from an older VM** — Stop the old guest. Back up its closed `vault.raw` on protected storage. Build a fresh bundle in a new directory using the current executable and worker. With both guests stopped, replace only the new blank vault disk with a private copy of the original. Keep the old bundle intact until you verify login and saved conversations. Keep the original hostname, authentication policy and passphrase. Use a disposable empty vault first if moving from localhost. The launcher rejects old guests that cannot acknowledge managed login checks.
+
+## Manual start and stop
 
 Choose your authentication and HTTPS origin as described in the main README. Provide the selected provider credentials to the Python launcher using a local secret manager. The launcher passes configuration through a private QEMU stdin pipe after the guest turns off serial echo. QEMU process arguments and the worker image contain no API keys. The host launcher and the guest Relay process are trusted with those credentials. Protect both environments. Never run an untrusted VM bundle with real secrets.
 
@@ -51,7 +68,7 @@ export RELAY_AAGUID='<manufacturer AAGUID>'
 python3 vm/run.py "$HOME/relay-vm"
 ```
 
-Enter and confirm the vault passphrase. For a disposable browser trial use RELAY_AUTH=passkey with a separate test vault and omit RELAY_ORIGIN to use http://localhost:8787. The VM owns the host's 127.0.0.1:8787 port, so stop other Relay processes first. The guest's fixed data path is /state/data. Host RELAY_DATA and RELAY_IMAGE settings do not redirect guest storage or change its worker.
+Enter and confirm the vault passphrase. For a disposable browser trial use RELAY_AUTH=passkey with a separate test vault and omit RELAY_ORIGIN to use http://localhost:8787. In manual mode the VM owns the host's 127.0.0.1:8787 port, so stop other Relay processes first. The guest's fixed data path is /state/data. Host RELAY_DATA and RELAY_IMAGE settings do not redirect guest storage or change its worker.
 
 The first enrollment code expires after five minutes. Register while Docker loads. Wait for RELAY_IMAGE_READY before sending a prompt. The Docker engine has no default network bridge. It loads the image locally, and each agent gets only loopback. QEMU user networking provides the guest's trusted Rust gateway with normal outbound DNS and HTTPS. The guest itself is not a network firewall. Restrict other host services with normal host and network policies.
 
@@ -59,4 +76,4 @@ Use Ctrl+C in the launcher after active turns finish. Wait for shutdown and back
 
 ## Verification
 
-See ../VERIFICATION.md for the VM test and its boundaries. The VM builder uses local OS and CLI components. The distribution archives include the deployment scripts and application code. They do not redistribute the third-party VM or Docker images.
+See [the verification record](../VERIFICATION.md#relay-36-managed-vm) for the VM tests and their boundaries. The VM builder uses local OS and CLI components. The distribution archives include the deployment scripts and application code. They do not redistribute the third-party VM or Docker images.

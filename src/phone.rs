@@ -236,6 +236,51 @@ async fn terminate() {
     std::future::pending::<()>().await;
 }
 
+// Private control pipe used by vm/run.py. The host needs neither a vault
+// passphrase nor provider keys in this process. Do not start Serve until the
+// guest has acknowledged the managed request policy and bound its listener.
+pub async fn vm_serve() -> io::Result<()> {
+    use std::io::IsTerminal;
+    use std::io::Write;
+    if io::stdin().is_terminal() {
+        return Err(io::Error::other(
+            "Use python3 vm/run.py --phone to launch the VM.",
+        ));
+    }
+    let a = check().await?;
+    // QEMU acquires its own listener. A port collision aborts the guest
+    // before it can acknowledge startup on its private serial pipe.
+    let port = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?
+        .local_addr()?
+        .port();
+    println!(
+        "{}",
+        json!({"origin":a.origin, "login":a.login,"port":port})
+    );
+    io::stdout().flush()?;
+    let mut line = String::new();
+    io::stdin().read_line(&mut line)?;
+    if line.trim() != "RELAY_PHONE_READY" {
+        return Err(io::Error::other("Managed VM startup cancelled."));
+    }
+    // A blocking stdin task on Tokio's pool could hold runtime shutdown open.
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    std::thread::spawn(move || {
+        let _ = io::stdin().read_line(&mut String::new());
+        let _ = tx.send(());
+    });
+    let run = async {
+        let route = Route::start(&a, port).await?;
+        println!("RELAY_SERVE_READY");
+        io::stdout().flush()?;
+        route.supervise().await
+    };
+    tokio::select! {
+        result=run=>result,
+        _=rx=>Ok(()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

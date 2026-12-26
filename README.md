@@ -1,8 +1,14 @@
-# Relay 3.5
+# Relay 3.6
 
 Relay is a Rust server with an embedded mobile web app. On your phone, switch between Codex and Claude Code, create sessions, browse old chats, send prompts and files, and download results. Relay binds only to IPv4 loopback. Phone mode uses a temporary local port and private Tailscale Serve with HTTPS and WebAuthn. No phone SDK or app store is required.
 
-**Start here for a personal phone.** [Prepare the worker](#1-prepare-the-worker-and-server), then follow [private phone setup](#private-phone-setup). No router port forwarding, public DNS or inbound firewall exception is needed.
+**Recommended on x86-64 Linux** — [Prepare the worker](#1-prepare-the-worker-and-server), complete the [one-time phone checks](#private-phone-setup) and [build the disposable VM](vm/README.md#build). Then run the following from the Relay folder with your provider credentials supplied by your secret manager.
+
+```sh
+python3 vm/run.py "$HOME/relay-vm" --phone --passkey
+```
+
+Open the printed private HTTPS URL on the phone. Register once and bookmark it. Wait for `RELAY_IMAGE_READY` before the first prompt. Ctrl+C stops the route and then the guest. Omit `--passkey` to use the default attested hardware policy with a configured security key. No router port forwarding, public DNS or inbound firewall exception is needed.
 
 **Use a new, private data directory.** The first Relay version used plaintext. This version uses an encrypted vault, a passkey or security key, and one disposable Linux container per turn. It can import the old data. Keep a backup and test recovery before using real projects. See [security boundaries](SECURITY.md) and [test results](VERIFICATION.md).
 
@@ -64,16 +70,20 @@ Each worker gets loopback only. The Rust gateway adds credentials to streaming H
 
 ### Private phone setup
 
-This native option is for one person with a dedicated Tailscale computer. It uses the host Docker engine. For the stronger Linux guest boundary, use the [VM guide](vm/README.md) and the manual setup below. The native command does not launch the VM.
+Both options are for one person with a dedicated Tailscale computer. Managed VM mode keeps the agent Docker daemon inside the disposable guest. Native mode uses the host Docker engine.
 
 **One time**
 
 1. Install Tailscale on the computer and phone. Sign in to the same personal account on both. Use untagged devices. Turn on MFA, device approval, MagicDNS and HTTPS certificates. Use a nonsensitive machine name, since certificate transparency can reveal it.
 2. In the tailnet policy, allow only the intended phone to reach this computer on TCP 443. Check all grants and ACLs, including default allow-all rules. Another device signed in as you has the same login. Relay cannot verify your policy. Keep Funnel off, leave router ports closed and do not publish Relay through another proxy.
-3. Run from a trusted, private folder with the official `tailscale` executable on PATH. Keep the same private RELAY_DATA folder across launches and upgrades. Keep provider credentials in your local secret manager. Use a separate vault for localhost experiments.
+3. Run from a trusted, private folder with the official `tailscale` executable on PATH. Keep the VM vault disk (or native RELAY_DATA folder) private across launches and upgrades. Keep provider credentials in your local secret manager. Use a separate vault for localhost experiments.
 4. Optional readiness check — run `./target/release/relay phone-check` or `.\target\release\relay.exe phone-check`. This checks local Tailscale identity, advertised HTTPS name and absence of existing Serve settings. It does not open a listener or vault, test permissions, or change network settings.
 
-**Each time**
+**Each time with the disposable VM**
+
+Connect Tailscale on both devices. Run `python3 vm/run.py "$HOME/relay-vm" --phone --passkey` from the Relay folder. Use the matching host executable and VM bundle. [Upgrade and startup instructions](vm/README.md#automatic-phone-access) explain the one-time rebuild for older guests. No separate Serve command or RELAY_ORIGIN setting is required.
+
+**Native alternative**
 
 Connect Tailscale, then run one of these commands from the Relay folder. The explicit `--passkey` choice allows a phone passkey, including synced passkeys. For the stricter hardware policy, configure the attestation settings below and run `phone` without the flag.
 
@@ -92,7 +102,7 @@ $env:RELAY_DATA = Join-Path $env:LOCALAPPDATA 'RelayVault'
 
 Unlock the vault locally. Open only the exact HTTPS address printed on your computer. Stop if the browser reports a certificate error. On first use, enter the one-time code from that terminal within five minutes, register and sign in. Save the address to your phone home screen. Subsequent launches use the same URL while the machine name stays unchanged. You do not need to set RELAY_ORIGIN or run a separate Serve command.
 
-Press Ctrl+C in Relay after active turns finish. This stops its foreground Serve process. After a crash or forced shutdown check `tailscale serve status` and stop any leftover Relay route before restarting. Never reset unrelated routes. If you used the previous background setup, first verify the 443 mapping belongs exclusively to Relay and remove only that mapping using the Tailscale CLI. Phone mode refuses to replace any existing routes.
+Press Ctrl+C in the launcher or native server after active turns finish. This stops its foreground Serve process. After a crash or forced shutdown check `tailscale serve status` and stop any leftover Relay route before restarting. Never reset unrelated routes. If you used the previous background setup, first verify the 443 mapping belongs exclusively to Relay and remove only that mapping using the Tailscale CLI. Phone mode refuses to replace any existing routes.
 
 **Know what the checks cover.** Relay verifies a single private HTTPS route and checks its configuration every five seconds. This is a local configuration check. A signed-in physical phone and real tailnet were unavailable in the test environment. See [security boundaries](SECURITY.md#private-phone-mode) before relying on this setup.
 
