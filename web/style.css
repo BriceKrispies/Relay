@@ -1,0 +1,372 @@
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+body {
+  margin: 0;
+  color: #173431;
+  background: #f9faf7;
+  font:
+    16px/1.5 system-ui,
+    sans-serif;
+}
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+  border: none;
+  border-radius: 12px;
+  padding: 11px 15px;
+  background: transparent;
+}
+button {
+  cursor: pointer;
+  font-weight: 550;
+}
+button:hover {
+  background: #809e9922;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.primary,
+.brand b {
+  background: #b8f797;
+  color: #12362b;
+}
+.primary:hover {
+  background: #a4e384;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -1px;
+}
+.brand b {
+  font: 700 19px monospace;
+  padding: 6px;
+  border-radius: 9px;
+}
+#gate,
+aside {
+  background: #102b29;
+  color: #edf7f0;
+}
+#gate {
+  height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  overflow: auto;
+}
+#login {
+  max-width: 360px;
+}
+h1 {
+  font-size: 34px;
+  line-height: 1.14;
+  margin-top: 52px;
+  letter-spacing: -1px;
+}
+#login p,
+h3 {
+  color: #a3bfb8;
+}
+#login input,
+#login button {
+  display: block;
+  width: 100%;
+  margin: 14px 0;
+}
+#login input {
+  border: 1px solid #688380;
+}
+main {
+  display: grid;
+  height: 100dvh;
+  grid-template-columns: 295px minmax(0, 1fr);
+}
+aside {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 24px 17px;
+  min-height: 0;
+}
+nav {
+  display: flex;
+  background: #09201e;
+  padding: 4px;
+  border-radius: 13px;
+  margin-top: 12px;
+}
+nav button {
+  flex: 1;
+  font-size: 14px;
+  padding: 10px 4px;
+  color: #acc2bb;
+}
+.active {
+  background: #2b4a45;
+  color: white;
+}
+h3 {
+  font-size: 11px;
+  letter-spacing: 2px;
+  margin: 12px 10px 0;
+}
+#list {
+  overflow: auto;
+}
+#list button {
+  text-align: left;
+  font-size: 14px;
+  width: 100%;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+#menu,
+#close {
+  display: none;
+}
+#room {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  min-height: 0;
+  min-width: 0;
+}
+header,
+.tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+header {
+  padding: 16px 5%;
+  border-bottom: 1px solid #dfe5de;
+  gap: 8px;
+}
+small {
+  font: 13px monospace;
+  color: #467762;
+}
+#reason {
+  color: #ffd19d;
+}
+article {
+  overflow: auto;
+  padding: 16px max(5%, (100% - 760px)/2);
+  overflow-wrap: anywhere;
+}
+section.message {
+  margin: 20px 0;
+  white-space: pre-wrap;
+}
+.message b {
+  display: block;
+  font-size: 13px;
+  margin-bottom: 6px;
+  color: #357756;
+}
+.user {
+  padding: 14px 19px;
+  border-radius: 18px;
+  background: #e5eee6;
+  width: fit-content;
+  max-width: 92%;
+  margin-left: auto !important;
+}
+a {
+  display: block;
+  color: #286044;
+  font-weight: 600;
+  font-size: 14px;
+  padding: 8px 0;
+}
+.empty {
+  text-align: center;
+  margin-top: 17vh;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.6px;
+}
+.empty small {
+  display: block;
+  margin-top: 10px;
+}
+footer {
+  padding: 10px 4% max(16px, env(safe-area-inset-bottom));
+  width: 100%;
+  max-width: 860px;
+  margin: auto;
+}
+#compose {
+  background: white;
+  border: 1px solid #cedbd3;
+  border-radius: 19px;
+  padding: 9px;
+  box-shadow: 0 5px 22px #2443370b;
+}
+#compose:focus-within {
+  border-color: #659b7a;
+}
+textarea {
+  width: 100%;
+  resize: vertical;
+  outline: none;
+  max-height: 32vh;
+}
+#files {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+#notice,
+.error {
+  color: #a93328;
+}
+#submit {
+  background: #16493d;
+  color: white;
+  padding-inline: 24px;
+}
+@media (max-width: 700px), (max-height: 500px) and (max-width: 950px) {
+  main {
+    display: block;
+  }
+  #room {
+    height: 100%;
+  }
+  aside {
+    position: fixed;
+    inset: 0;
+    z-index: 1;
+    display: none;
+  }
+  aside.open {
+    display: flex;
+  }
+  #menu,
+  #close {
+    display: block;
+    font-size: 22px;
+    padding: 5px 10px;
+  }
+  #close {
+    margin-left: auto;
+  }
+  header {
+    padding: 8px 12px;
+  }
+  article {
+    font-size: 15px;
+  }
+}
+#logout {
+  margin-top: auto;
+  color: #abcac1;
+}
+#archive {
+  padding: 16px;
+  border-radius: 14px;
+  background: #e5eee6;
+  font-size: 14px;
+}
+#search {
+  border: 1px solid #506d67;
+  min-width: 0;
+  padding: 8px 12px;
+}
+#search::placeholder {
+  color: #aac0ba;
+}
+#login small {
+  display: block;
+  line-height: 1.6;
+}
+/* Keep long histories and attachment names from expanding the phone layout. */
+#room {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+article,
+footer,
+#login,
+#files button {
+  min-width: 0;
+  max-width: 100%;
+}
+footer {
+  max-width: 860px;
+  max-height: 50dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+#files button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.history-block:not(:last-child) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 2800px;
+}
+aside {
+  overflow-y: auto;
+}
+aside > :not(#list) {
+  flex-shrink: 0;
+}
+#list {
+  min-height: 90px;
+}
+@media (max-width: 360px) {
+  header {
+    gap: 4px;
+  }
+  #state {
+    font-size: 11px;
+  }
+  #submit,
+  #attach {
+    padding: 9px;
+  }
+}
+
+article {
+  overflow-anchor: none;
+}
+#files button {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-height: 500px) {
+  footer {
+    padding: 4px 3%;
+    max-height: 55dvh;
+  }
+  #compose {
+    padding: 4px;
+  }
+  #files button {
+    padding: 3px 8px;
+  }
+  textarea {
+    max-height: 48px;
+    padding: 5px 10px;
+  }
+  .tools button {
+    padding-block: 7px;
+  }
+  aside {
+    gap: 6px;
+    padding-block: 10px;
+  }
+}

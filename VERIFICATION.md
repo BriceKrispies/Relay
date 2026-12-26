@@ -1,0 +1,158 @@
+# Verification record
+
+## Scope
+
+These are integration and functional checks in a Linux cloud environment. Neither provider received a real inference request. The worker containers had only loopback networking and used generated test data. A successful test demonstrates the exercised behavior, with no assurance of independent security certification.
+
+| Layer | Evidence |
+| --- | --- |
+| Rust | Optimized x86-64 Linux build, rustfmt, Clippy with warnings denied, eleven unit tests |
+| Worker | Docker rootless engine, Linux containers running as UID 1000, private tmpfs and no bind mounts. The staged build used npm ci with the included lockfile, Codex CLI 0.180.0 and Claude Code 2.1.358. |
+| Phone interface | Chromium emulating a 390 × 844 touch phone, using a virtual CTAP2 authenticator |
+| HTTPS | Local TLS forwarding proxy, generated test hostname, temporary private CA and a separate Chromium trust database. Certificate validation was enabled. Browser verified a secure context, HSTS, WebAuthn login and the Secure, HttpOnly, SameSite=Strict, __Host- cookie. |
+| Strict hardware policy | The virtual authenticator could not complete registration. The device remained unenrolled and the sessions endpoint stayed protected. This did not prove a successful manufacturer attestation or exercise every server-side certificate check. |
+| Credentials | Tests used an isolated vault and simulated provider endpoints. Passkey enrollment alone did not open the session. Reauthentication after restart succeeded. Logout invalidated access. |
+| Provider integration | Browser → Rust → non-root container → real CLI → loopback adapter → Rust gateway → local model fixture → CLI → live event stream → browser. The second fixture reply required the current and prior prompts in the request, confirming real CLI resume in a new container. |
+| Files | The test harness inside the isolated worker read the uploaded file, wrote a deterministic result, then exported the transcript actually produced by each CLI. Chromium checked downloaded bytes. A live model's decision to read or generate a file remains untested. |
+| Imported sessions | Imported actual JSONL from both test CLIs. Used additional fixtures to check deduplication, extending existing archives and starting a new isolated conversation with imported context. Verified migration of a legacy Relay attachment. |
+| Storage | Tested correct and incorrect passphrases and inspected persisted files for known plaintext prompt, output and attachment samples. Tested encryption round trip in Rust. |
+| Credential isolation | The test CLI wrappers checked loopback-only interfaces, UID, absence of server canaries and fixture keys, and Claude's dummy credential. The provider fixture asserted the selected path, POST method and synthetic authorization headers. The Rust tests check container launch and cleanup, both credential removals, resource limits and the tmpfs mount list. Each provider uses a distinct synthetic key and a separate server environment marker. |
+| VM (prior Relay 3.1 run) | QEMU software emulation, Linux guest, private Docker daemon and unwrapped worker image. A mobile Chromium profile enrolled and signed in, ran both real CLIs and signed in again after a full guest replacement. The second boot checked two session records and opened both providers to verify the saved prompts and replies. The test-only guest forwarded fixture traffic to the local test service. The default production build separately served /mode through QEMU host forwarding. |
+| Windows | Optimized x86_64-pc-windows-gnu executables cross-compiled using MinGW with the vendored OpenSSL libraries. No native Windows runtime test. |
+
+The model fixture intentionally has no Codex model catalog, so a fallback metadata warning can appear. Network-dependent telemetry and update checks may fail inside the offline test. Browser 401 responses are expected before verification and after restart or logout. Terminating Relay during the restart test interrupts its open event stream.
+
+## Reproduce on Linux
+
+Use the source archive. Install Docker, stable Rust, the Linux dependencies listed in README.md, Node 22.15 or newer, Python 3, psutil 6 or newer, debugfs from e2fsprogs, Playwright for Python, Chromium, OpenSSL and certutil from libnss3-tools. Use a local Docker context. Leave 8787 free. Use a disposable account and no live provider keys. Commands are run from the relay folder.
+
+```sh
+cargo build --locked --release
+cargo test --locked --release
+cargo fmt --check
+cargo clippy --locked --release --all-targets -- -D warnings
+docker build -t relay-worker:1 worker
+docker build -t relay-test:gateway tests/worker
+TEST_BINARY=target/release/relay python3 tests/https.py
+cargo build --release --locked --features test-provider --target-dir target/fixtures
+export TEST_BINARY="$PWD/target/fixtures/release/relay"
+for run in 1 2 3
+do
+  python3 tests/browser.py || exit 1
+done
+RELAY_RECOVERY_TEST=1 python3 tests/browser.py
+RELAY_LOAD_TEST=1 python3 tests/browser.py
+# Offline replay with the source UI alone
+python3 tests/load.py
+# Install the VM prerequisites and set KERNEL_VERSION per vm/README.md first.
+python3 tests/launcher.py
+python3 tests/vm.py
+unset TEST_BINARY
+python3 tests/early_shutdown.py
+```
+
+For an offline worker build, substitute the staged commands in README.md for the first Docker build. The test image installs a fixture wrapper in front of each CLI. Never use that image for real work. The HTTPS test only configures a temporary test profile. It makes no change to system trust. The tests create temporary profiles, use the local port sequentially and stop the server at the end.
+
+## Remaining acceptance checks
+
+1. Use the intended Windows or Linux machine, exact Tailscale Serve hostname and real phone. Confirm TLS validation and the intended phone-only ACL. Confirm a device outside the allowed group cannot reach the host.
+2. Test enrollment and subsequent login with the specific physical authenticator, trusted manufacturer root and AAGUID. Confirm rejection of an unregistered key. Test losing access and resetting enrollment.
+3. With tightly limited provider accounts, submit a benign prompt and a small text attachment to each provider. Request a downloadable transformation. Verify the file and follow up after restarting Relay. Confirm billing and that the live model can use the permitted tools.
+4. Exercise long conversations, phone sleep and network changes, quota exhaustion, failed turns and restoration from encrypted backups. Verify firewall and egress controls. Production load and disaster recovery were not certified.
+5. Have a qualified reviewer assess the deployed system, including host, tailnet policy, credential handling, dependency versions and worker isolation.
+
+## Relay 3.1 control review
+
+A separate AI reviewer compared the documented controls against source and test coverage. This was a defensive conformance check. It does not establish independent security certification or replace a professional audit.
+
+| Review item | Change and verification |
+| --- | --- |
+| Worker lifecycle | Both Docker commands now use one credential removal function. Unit checks cover launch and cleanup. The browser test checks the worker environment and provider-specific fixture headers. |
+| Guest lifecycle | The two-boot test checks shutdown markers and process status and fails on reported disk errors or a busy vault. A separate production test requires an explicit cancellation while the image is still loading. A completed load cannot count as cancellation. |
+| Guest configuration | The launcher unit test checks the QEMU arguments and configuration pipe. The production guest verifies actual disk modes at boot. The smoke test checks the QEMU process's only TCP listener and verifies /data/vault-v2 on the stopped vault disk. |
+| Test data | Both guest tests explicitly clear SEED_VAULT when building. This keeps migrations separate from temporary test vaults. |
+
+The two-boot run started before the guest disk check and explicit seed override were added. No seed was configured. The separate production smoke test ran with those changes. For the VM tests this environment reused a local relay-worker:1 archive via WORKER_TAR. Use a trusted archive or omit this setting to export from Docker. Both VM tests need an unused loopback port 8787. Run Python tests with assertions enabled. On a machine that finishes loading Docker before the cancellation check, the early shutdown test needs a slower guest to exercise that condition.
+
+## Relay 3.2 reliability investigation
+
+### Attachment loss during session creation
+
+Ten ordinary first-turn Claude attempts passed on the previous diagnostic build. Holding the new-session response until the browser selected in.txt reproduced the failure. In the old UI, select() reset the form when the delayed request completed. The file count went from one to zero. The worker fixture looked for in.txt, called readFileSync without a path and exited before Claude started. Relay logged “CLI did not complete”. This explains the reproduced failure and matches the original symptoms. The original run did not record enough detail to identify its cause with certainty.
+
+The new draft opens synchronously. A completed create request preserves pending input. A response for an abandoned selection cannot move the user back. The browser test holds the response until the attachment is selected and verifies that it survives for both providers. It downloads and checks the exported bytes. The server now distinguishes worker exit, completion, result and session status in its diagnostic without logging prompt contents.
+
+### Load and recovery
+
+The real local server test creates 120 sessions with four concurrent requests, rejects eight invalid multipart submissions and lists those sessions 80 times at concurrency four. It checks that rejected submissions never create a title or leave a turn busy. Directory scans and attachment downloads use blocking workers and at most two session scans run simultaneously.
+
+The separate browser workload supplies 5,000 synthetic session rows and replays 1,800 messages plus 12,000 text fragments while typing. It checks the draft, final text length, scroll position and geometry at 320×568, 390×844, 844×390 and 1280×800. Fault cases include invalid event data, delayed selection, disconnection, reconnection and a failed send. This uses synthetic browser events and local responses. It does not measure model throughput. Frame gaps come from requestAnimationFrame and long tasks from Chromium’s PerformanceObserver. These measurements do not represent input latency on physical phones.
+
+A long filename originally put the landscape Send button eight pixels below the viewport. A compact landscape composer, filename truncation and collapsible navigation corrected the layout. A pre-grouping run while compiling and running Docker reached a 133 ms p95 frame interval and missed the 100 ms test threshold. The final UI batches updates, groups offscreen messages, and limits initial session list rendering to 80 rows. An overlapping build and load test still showed a 217 ms maximum frame interval. Host scheduling, browser work and device performance can cause stalls. The suite also checks a 500 ms maximum frame interval. Passing these limits does not guarantee uninterrupted rendering.
+
+### Repeated runs
+
+The first two full runs exercised the attachment fix during UI tuning. The last two ran on the final fixture build. The fourth run also interrupts the local Claude fixture mid-message and retries manually in the same conversation. Each run uses a new test vault. The production HTTPS test uses the default Linux binary. VM and physical hardware results have not been refreshed for this release.
+
+- Run 1 passed for both providers.
+- Run 2 passed for both providers.
+- Run 3 passed for both providers.
+- Run 4 passed for both providers.
+
+| Run | List reads p95 | Frame interval p95 | Longest frame interval | Browser long tasks |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 42 ms | 33 ms | 67 ms | 1 |
+| 2 | 25 ms | 17 ms | 33 ms | 0 |
+| 3 | 36 ms | 33 ms | 33 ms | 0 |
+
+### Rust
+
+```text
+running 11 tests
+test agent::tests::provider_failure_is_not_a_completed_turn ... ok
+test agent::tests::claude_partial_text_is_not_repeated ... ok
+test agent::tests::malformed_delta_does_not_suppress_full_reply ... ok
+test history::tests::claude_import_includes_only_visible_text ... ok
+test history::tests::old_codex_response_items_and_contemporary_duplicates ... ok
+test tests::portable_names ... ok
+test vault::tests::roundtrip ... ok
+test worker::tests::cleanup_is_keyless ... ok
+test tests::id_roundtrip ... ok
+test worker::tests::worker_launch_is_offline_and_keyless ... ok
+test gateway::tests::two_distinct_provider_clients ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+```
+
+### Final browser run including interruption
+
+```text
+WebAuthn registration, verification and origin checks passed
+codex real CLI inside offline Docker, files, resume, replay passed
+claude real CLI inside offline Docker, files, resume, replay passed
+Vault persistence and wrong-passphrase rejection passed
+codex import of CLI-generated JSONL passed
+claude import of CLI-generated JSONL passed
+Legacy migration with attachment passed
+codex import, deduplication and isolated continuation passed
+claude import, deduplication and isolated continuation passed
+Agent: Provider stream interrupted
+Partial provider message, dropped stream and same-session recovery passed
+Restart, passkey persistence and logout passed
+```
+
+### Production TLS
+
+```text
+HTTPS, certificate validation, HSTS, passkey login and secure cookie passed
+Strict mode remained unenrolled with the virtual key. The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client.
+```
+
+### Final load run
+
+```text
+WebAuthn registration, verification and origin checks passed
+Local server {'created': 120, 'rejected': 8, 'reads': 80, 'elapsed_ms': 394, 'p95_ms': 36}
+Replay {'messages': 1801, 'characters': 12000, 'frames': 95, 'p95_ms': 33, 'worst_ms': 33, 'longTasks': []}
+Four layouts, malformed event recovery and reconnect passed
+```

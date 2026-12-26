@@ -1,0 +1,9 @@
+/target/
+/relay-data/
+__pycache__/
+/relay-vault/
+*.relay-lock
+/worker/node_modules/
+.env
+/.ruff_cache/
+/vm-out/

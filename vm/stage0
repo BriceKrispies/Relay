@@ -1,0 +1,8 @@
+#!/bin/busybox sh
+# The kernel initramfs cannot be used as a pivot_root source for runc.
+# Give the guest a private disposable tmpfs root first.
+set -eu
+/bin/busybox mkdir /guest
+/bin/busybox mount -t tmpfs tmpfs /guest
+/bin/busybox cp -a /bin /modules /dev /guest-init /guest/
+exec /bin/busybox switch_root /guest /guest-init

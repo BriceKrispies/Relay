@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta
+    name="viewport"
+    content="width=device-width,initial-scale=1,viewport-fit=cover"
+  />
+  <meta name="theme-color" content="#102b29" />
+  <title>Relay · Coding sessions</title>
+  <link rel="stylesheet" href="/style.css" />
+  <script defer src="/app.js"></script>
+  <body>
+    <section id="gate" hidden>
+      <form id="login">
+        <div class="brand"><b>❯_</b> Relay</div>
+        <h1>Connect to your computer</h1>
+        <p id="instructions">
+          Enter the one-time code printed by Relay on your computer. It expires
+          in five minutes.
+        </p>
+        <input
+          type="password"
+          autocomplete="off"
+          id="code"
+          placeholder="Pairing code"
+          aria-label="Pairing code"
+          required
+        />
+        <button id="unlock" class="primary" disabled>Connect</button>
+        <small id="reason"></small>
+      </form>
+    </section>
+    <main hidden>
+      <aside>
+        <div class="brand">
+          <b>❯_</b> Relay
+          <button id="close" aria-label="Close sessions">×</button>
+        </div>
+        <nav>
+          <button id="codex">Codex</button
+          ><button id="claude">Claude Code</button>
+        </nav>
+        <button id="create" class="primary">＋ New session</button>
+        <h3>SESSIONS</h3>
+        <input
+          id="search"
+          type="search"
+          placeholder="Filter sessions"
+          aria-label="Filter sessions"
+        />
+        <div id="list"></div>
+        <button id="logout">Disconnect device</button>
+      </aside>
+      <div id="room">
+        <header>
+          <button id="menu" aria-label="Sessions">☰</button><strong></strong
+          ><small id="state"></small>
+        </header>
+        <article></article>
+        <footer>
+          <div id="notice" role="alert"></div>
+          <div id="archive" hidden>
+            <b>Imported conversation</b>
+            <p>
+              Continue in a new workspace. Your first prompt will include up to
+              48 KB of recent conversation text. Original files stay on the
+              computer.
+            </p>
+            <button class="primary" id="fork">
+              Continue in a new session →
+            </button>
+          </div>
+          <form id="compose">
+            <div id="files"></div>
+            <textarea
+              name="prompt"
+              placeholder="Send a prompt…"
+              aria-label="Prompt"
+              rows="2"
+              required
+            ></textarea>
+            <div class="tools">
+              <input type="file" multiple name="file" id="file" hidden />
+              <button type="button" id="attach">＋ Attach</button>
+              <button id="submit" class="primary">Send ↑</button>
+            </div>
+          </form>
+        </footer>
+      </div>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,80 @@
+#!/bin/busybox sh
+export PATH=/bin:/system/bin
+chmod 755 / /bin
+/bin/busybox --install -s /bin
+trap 'sync; poweroff -f' EXIT
+set -eu
+mount -t devtmpfs devtmpfs /dev
+mkdir -p /dev/pts /dev/shm /sys /proc /run /tmp /var /etc /system /state /root
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devpts devpts /dev/pts
+mount -t tmpfs tmpfs /dev/shm
+mount -t tmpfs tmpfs /run
+mount -t tmpfs tmpfs /tmp
+mount -t tmpfs tmpfs /var
+mkdir -p /sys/fs/cgroup
+mount -t cgroup2 none /sys/fs/cgroup
+ln -s /run /var/run
+ln -s /proc/self/fd /dev/fd
+for m in /modules/*.ko; do insmod "$m"; done
+for i in $(seq 1 30); do test -b /dev/vdc && break; sleep 1; done
+# Check the actual guest disk modes before reading any configuration.
+test "$(cat /sys/block/vda/ro)" = 1
+test "$(cat /sys/block/vdb/ro)" = 0
+test "$(cat /sys/block/vdc/ro)" = 1
+echo RELAY_DISKS_VERIFIED
+mount -t ext4 -o ro,noload /dev/vda /system
+mount -t ext4 -o nodev,nosuid,noexec /dev/vdb /state
+ln -s /system/lib /lib
+ln -s /system/lib64 /lib64
+ln -s /system/ssl /etc/ssl
+printf 'root:x:0:0:root:/root:/bin/sh\nrelay:x:1000:1000:relay:/run/relay:/bin/sh\n' >/etc/passwd
+printf 'root:x:0:\ndocker:x:1000:relay\n' >/etc/group
+echo '127.0.0.1 localhost' >/etc/hosts
+echo 'nameserver 10.0.2.3' >/etc/resolv.conf
+ip link set lo up
+ip link set eth0 up
+ip addr add 10.0.2.15/24 dev eth0
+ip route add default via 10.0.2.2
+mkdir -p /run/relay /state/data
+chown 1000:1000 /run/relay /state
+chown -R 1000:1000 /state/data
+chmod 700 /run/relay /state/data
+dockerd --userland-proxy=false --iptables=false --ip6tables=false --bridge=none --storage-driver=overlay2 --feature containerd-snapshotter=false --exec-opt native.cgroupdriver=cgroupfs >/run/docker.log 2>&1 &
+daemon=$!
+for i in $(seq 1 120); do if grep -q 'API listen' /run/docker.log; then break; fi; kill -0 "$daemon" 2>/dev/null || { tail -20 /run/docker.log; exit 1; }; sleep 1; done
+echo RELAY_DOCKER_READY
+(docker load --quiet </dev/vdc && docker run --pull=never --rm --network none --read-only --cap-drop ALL --security-opt=no-new-privileges --user=1000:1000 --tmpfs /tmp --tmpfs /job --workdir /opt/worker relay-worker:1 node --version && echo RELAY_IMAGE_READY || { if test -e /run/stopping; then echo RELAY_IMAGE_LOAD_CANCELLED; else echo RELAY_IMAGE_FAILED; fi; }) &
+stty -echo
+echo RELAY_INPUT
+read -r RELAY_ORIGIN
+read -r RELAY_AUTH
+read -r RELAY_AAGUID
+read -r CACOUNT
+for i in $(seq 1 "$CACOUNT"); do read -r line; echo "$line"; done >/run/key.pem
+read -r CODEX_API_KEY
+read -r ANTHROPIC_API_KEY
+IFS= read -r pass
+export RELAY_ORIGIN RELAY_AUTH RELAY_AAGUID RELAY_ATTESTATION_CA=/run/key.pem
+export HOME=/run/relay RELAY_DATA=/state/data SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+su -p relay -c 'exec nc -ll -p 8788 -e /bin/forward' &
+export CODEX_API_KEY ANTHROPIC_API_KEY
+printf '%s\n' "$pass" | su -p relay -c 'exec /system/bin/relay --password-stdin' &
+pid=$!
+unset pass CODEX_API_KEY ANTHROPIC_API_KEY
+while kill -0 "$pid" 2>/dev/null; do
+ if read -t 2 -r action && [ "$action" = STOP ]; then break; fi
+done
+touch /run/stopping
+killall relay 2>/dev/null || true
+killall docker 2>/dev/null || true
+kill "$daemon" 2>/dev/null || true
+for i in $(seq 1 10); do
+ if ! pidof relay >/dev/null && ! pidof docker >/dev/null; then break; fi
+ sleep 1
+done
+cd /
+umount /state || echo RELAY_VAULT_BUSY
+sync
+echo RELAY_SHUTDOWN
