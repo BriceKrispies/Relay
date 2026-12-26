@@ -1,4 +1,4 @@
-# Relay 3.4
+# Relay 3.4.1
 
 Relay is a Rust server with an embedded mobile web app. On your phone, switch between Codex and Claude Code, create sessions, browse old chats, send prompts and files, and download results. The host only listens on 127.0.0.1:8787. Remote access uses Tailscale Serve, HTTPS and WebAuthn. No phone SDK or app store is required.
 
@@ -10,7 +10,7 @@ Relay 3 keeps the encrypted Relay 2 vault format. Back up the closed vault first
 
 ### Appearance and streaming in 3.4
 
-Choose **System**, **Light** or **Dark** on the connection screen or in the session sidebar. System follows the device setting. An explicit choice is saved locally in this browser when storage is available. On a small screen, open the session menu to switch agents, filter conversations or change appearance. Escape closes the menu.
+Relay defaults to **Dark**. Choose **System** on the connection screen or in the session sidebar to follow your device’s theme, or choose **Light** for a fixed light theme. An explicit choice is saved locally in this browser when storage is available. On a small screen, open the session menu to switch agents, filter conversations or change appearance. Escape closes the menu.
 
 This update uses semantic HTML, vanilla JavaScript and CSS cascade layers with shared color, spacing and typography tokens. It requires a modern browser with support for CSS `light-dark()`. The conversation pane has its own layout boundary. Relay batches history and combines rapid text updates once a reply grows long. See [performance and test results](VERIFICATION.md#relay-34-rendering-and-33-rerun) for the remaining limits.
 

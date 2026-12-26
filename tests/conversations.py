@@ -123,6 +123,26 @@ with sync_playwright() as engine:
     };
     """
     )
+    # A fresh browser starts dark even when the device is light.
+    page.emulate_media(color_scheme="light")
+    page.goto("http://localhost:8787/")
+    appearance = page.get_by_role("group", name="Appearance")
+    expect(appearance.get_by_role("button", name="Dark theme")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    dark_canvas = canvas(page)
+    appearance.get_by_role("button", name="System theme").click()
+    light_canvas = canvas(page)
+    assert light_canvas != dark_canvas
+    page.reload()
+    expect(appearance.get_by_role("button", name="System theme")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    assert canvas(page) == light_canvas
+    page.emulate_media(color_scheme="dark")
+    assert canvas(page) == dark_canvas
+    print("Dark default and saved System choice passed")
+
     names = ["codex", "claude", "diff", "streaming", "recovery", "archive", "literal"]
     for index, item in enumerate(items):
         page.set_viewport_size({"width": 1360, "height": 960})

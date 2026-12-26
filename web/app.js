@@ -19,7 +19,7 @@ function updateChrome() {
   $('meta[name="theme-color"]').content = dark ? "#131518" : "#fcfbf8";
 }
 function applyTheme(value) {
-  const mode = ["light", "dark"].includes(value) ? value : "system";
+  const mode = ["light", "system"].includes(value) ? value : "dark";
   document.documentElement.dataset.mode = mode;
   for (const b of document.querySelectorAll("button[data-mode]"))
     b.setAttribute("aria-pressed", String(mode === b.dataset.mode));
